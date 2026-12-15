@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Uzay Genci</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="ui">
+
+  <!-- In-game HUD -->
+  <div id="hud" class="hidden">
+    <div id="top-left" class="panel">
+      <div class="phase" data-i18n="phase1"></div>
+      <div class="clock"><span id="clock">0:00</span> <span id="paused-label" class="hidden" data-i18n="paused"></span></div>
+      <div class="tl-row"><div id="b-speed" class="btnrow"></div><button id="btn-menu" data-i18n="menu"></button></div>
+    </div>
+
+    <div id="top-center">
+      <div id="protect" class="panel"><span data-i18n="protected"></span> <b id="protect-time">6:00</b></div>
+      <div id="control" class="panel">
+        <div class="ctl-head"><span data-i18n="worldControl"></span><span id="control-goal"></span></div>
+        <div id="control-bar"><div id="control-fill"></div><div id="control-leader"></div><div id="control-mark"></div></div>
+      </div>
+      <div id="spawn-hint" class="panel hidden"><b data-i18n="spawnHint"></b><br><small data-i18n="spawnHint2"></small></div>
+      <div id="mode-hint" class="panel hidden"></div>
+    </div>
+
+    <div id="top-right">
+      <div id="kardashev" class="panel" data-tip="kardashevTip"></div>
+      <div id="leaderboard" class="panel"></div>
+    </div>
+
+    <div id="feed"></div>
+    <div id="attacks"></div>
+    <div id="toast" class="hidden"></div>
+
+    <div id="bottom" class="panel">
+      <div class="brow">
+        <div class="cell me"><div id="b-name"></div><div id="b-share"></div></div>
+        <div class="stat" data-tip="popTip"><label data-i18n="population"></label><b id="b-pop"></b><small id="b-pop-rate"></small></div>
+        <div class="stat" data-tip="troopsTip"><label data-i18n="soldiers"></label><b id="b-troops"></b><small id="b-troops-rate"></small></div>
+        <div class="stat" data-tip="creditsTip"><label data-i18n="credits"></label><b id="b-credits"></b><small id="b-income"></small></div>
+        <div class="stat" data-tip="scienceTip"><label data-i18n="science"></label><b id="b-sci"></b><small id="b-sci-sub"></small></div>
+        <div class="stat" data-tip="energyTip"><label data-i18n="energy"></label><b id="b-energy"></b><small id="b-energy-sub"></small></div>
+        <div class="stat" data-tip="planesTip"><label data-i18n="planes"></label><b id="b-planes"></b><small id="b-planes-sub"></small></div>
+        <div class="cell send" data-tip="sendTip">
+          <label><span data-i18n="send"></span> <small>Q/E</small> <b id="b-send-n"></b></label>
+          <div class="btnrow"><div id="b-ratio" class="btnrow"></div><input id="b-amount" type="text" inputmode="numeric" autocomplete="off" placeholder="5000"></div>
+        </div>
+        <div class="cell army" data-tip="armyTip">
+          <label><span data-i18n="army"></span> <b id="b-army-v"></b></label>
+          <input id="b-army" type="range" min="5" max="60" step="5">
+        </div>
+      </div>
+      <div class="brow">
+        <div id="b-build" class="btnrow"></div>
+        <div class="sep"></div>
+        <div id="b-act" class="btnrow"></div>
+        <div class="sep"></div>
+        <button id="btn-research" class="research-btn"><span data-i18n="research"></span> <small>R</small></button>
+      </div>
+    </div>
+
+    <div id="panel-info" class="panel hidden"></div>
+
+    <div id="panel-research" class="panel hidden">
+      <div class="rt-head">
+        <h2 data-i18n="researchTitle"></h2>
+        <div id="rt-status"></div>
+        <button id="rt-close">✕</button>
+      </div>
+      <div id="rt-queue"></div>
+      <div id="rt-body"><svg id="rt-lines"></svg><div id="rt-tree"></div></div>
+      <div class="note" data-i18n="researchNote"></div>
+    </div>
+  </div>
+
+  <div id="tooltip" class="hidden"></div>
+  <div id="uitip" class="hidden"></div>
+
+  <!-- Main menu -->
+  <div id="scr-main" class="screen">
+    <div class="title-wrap"><canvas id="title-canvas"></canvas><div class="subtitle" data-i18n="tagline"></div></div>
+    <div class="box menu">
+      <button id="m-new" class="primary" data-i18n="newGame"></button>
+      <button id="m-continue" data-i18n="continue"></button>
+      <button id="m-import" data-i18n="importSave"></button>
+      <div class="langrow"><span data-i18n="language"></span><button data-lang="tr">TR</button><button data-lang="en">EN</button></div>
+      <div class="ver" id="m-ver"></div>
+    </div>
+  </div>
+
+  <!-- New game setup -->
+  <div id="scr-setup" class="screen hidden">
+    <div class="box setup">
+      <h2 data-i18n="setupTitle"></h2>
+      <div class="field"><label data-i18n="yourName"></label><input id="s-name" maxlength="22" autocomplete="off"></div>
+      <div class="field"><label data-i18n="color"></label><div id="s-colors" class="swatches"></div></div>
+      <div class="field"><label><span data-i18n="bots"></span>: <b id="s-bots-val"></b></label><input type="range" id="s-bots" min="5" max="30" value="16"></div>
+      <div class="field"><label data-i18n="difficulty"></label><div class="btnrow" id="s-diff"></div><small id="s-diff-desc"></small></div>
+      <div class="field"><label data-i18n="victory"></label><div class="btnrow" id="s-vic"></div><small id="s-vic-desc"></small></div>
+      <div class="row-end"><button id="s-back" data-i18n="back"></button><button id="s-start" class="primary" data-i18n="start"></button></div>
+    </div>
+  </div>
+
+  <!-- Pause menu -->
+  <div id="scr-pause" class="screen dim hidden">
+    <div class="box pause">
+      <h2 data-i18n="pauseTitle"></h2>
+      <button id="p-resume" class="primary" data-i18n="resume"></button>
+      <div class="btnrow two"><button id="p-save" data-i18n="save"></button><button id="p-load" data-i18n="load"></button></div>
+      <div class="btnrow two"><button id="p-export" data-i18n="export"></button><button id="p-import" data-i18n="import"></button></div>
+      <div class="btnrow two"><button id="p-clouds"></button><button id="p-lang"></button></div>
+      <button id="p-menu" data-i18n="mainMenu"></button>
+      <h3 data-i18n="controls"></h3>
+      <div class="controls" data-i18n="controlsText"></div>
+    </div>
+  </div>
+
+  <!-- End screen -->
+  <div id="scr-end" class="screen dim hidden">
+    <div class="box end">
+      <h1 id="e-title"></h1>
+      <p id="e-why"></p>
+      <div id="e-stats"></div>
+      <button id="e-continue" class="primary"></button>
+      <div class="btnrow two"><button id="e-new" data-i18n="newGame"></button><button id="e-menu" data-i18n="mainMenu"></button></div>
+    </div>
+  </div>
+
+  <input type="file" id="file-input" accept=".json,application/json" class="hidden">
+</div>
+
+<script src="js/util.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/earth-data.js"></script>
+<script src="js/earth.js"></script>
+<script src="js/world.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/sim-war.js"></script>
+<script src="js/sim-air.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/render.js"></script>
+<script src="js/save.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
