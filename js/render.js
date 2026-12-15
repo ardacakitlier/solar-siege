@@ -9,21 +9,26 @@
   // 9x9 pixel icons
   const ICONS = {
     capital: ['....#....', '...###...', '#########', '.#######.', '..#####..', '..##.##..', '.##...##.', '.#.....#.', '.........'],
+    mineE: ['....#....', '...###...', '...#.#...', '..#####..', '..#.#.#..', '.###.###.', '.#..#..#.', '##.###.##', '#########'],
+    mineM: ['..#####..', '.#######.', '##..##.##', '#..##...#', '..##.....', '.##......', '##.......', '#........', '.........'],
+    mineR: ['.........', '..#####..', '.#.#.#.#.', '#########', '.##.#.##.', '..#.#.#..', '...###...', '....#....', '.........'],
+    solar: ['....#....', '.#..#..#.', '..#####..', '..#####..', '#########', '..#####..', '..#####..', '.#..#..#.', '....#....'],
+    partsF: ['.......#.', '.......#.', '.......#.', '#..#..###', '##.##.###', '#########', '#.#.#.#.#', '#########', '#########'],
+    chipF: ['..#.#.#..', '..#.#.#..', '#########', '..#...#..', '###.#.###', '..#...#..', '#########', '..#.#.#..', '..#.#.#..'],
+    fuelF: ['....#....', '....##...', '...###...', '..#####..', '.###.###.', '.##...##.', '.##...##.', '..##.##..', '...###...'],
     city: ['......###', '......#.#', '......###', '###...#.#', '#.#...###', '#########', '#.##.##.#', '#########', '#########'],
-    factory: ['.......#.', '.......#.', '.......#.', '#..#..###', '##.##.###', '#########', '#.#.#.#.#', '#########', '#########'],
-    plant: ['.#..#....', '..#..#...', '.#..#....', '..#####..', '...###...', '...###...', '..#####..', '.#######.', '#########'],
-    university: ['....#....', '..#####..', '#########', '.........', '.#.#.#.#.', '.#.#.#.#.', '.#.#.#.#.', '#########', '#########'],
-    barracks: ['....##...', '....###..', '....#....', '...###...', '..#####..', '.###.###.', '###...###', '##.....##', '#########'],
-    fort: ['#.#...#.#', '###...###', '#########', '.#######.', '.##.#.##.', '.#######.', '.###.###.', '.##...##.', '#########'],
-    port: ['...###...', '...#.#...', '...###...', '.#######.', '....#....', '#...#...#', '##..#..##', '.##.#.##.', '..#####..'],
-    airport: ['....#....', '...###...', '...###...', '.#######.', '#########', '...###...', '...###...', '..#####..', '.........'],
-    silo: ['....#....', '...###...', '...###...', '...#.#...', '...###...', '...###...', '..#####..', '.##.#.##.', '.#..#..#.'],
-    shield: ['.#######.', '##.....##', '#...#...#', '#..###..#', '#.#####.#', '#..###..#', '.#..#..#.', '..#...#..', '...###...'],
-    missile: ['...###...', '..#...#..', '.#..#..#.', '#...#...#', '#.#####.#', '#...#...#', '.#..#..#.', '..#...#..', '...###...'],
-    bomb: ['......#..', '.....#.#.', '....#....', '..####...', '.######..', '.######..', '.######..', '..####...', '.........'],
-    para: ['..#####..', '.#######.', '#########', '#.......#', '.#.....#.', '..#...#..', '...#.#...', '....#....', '...###...']
+    energy: ['.....##..', '....##...', '...##....', '..######.', '....##...', '...##....', '..##.....', '.##......', '.........'],
+    metal: ['.........', '.........', '..#####..', '..#####..', '.#######.', '.#######.', '#########', '#########', '.........'],
+    rare: ['.........', '..#####..', '.#.#.#.#.', '#########', '.##.#.##.', '..#.#.#..', '...###...', '....#....', '.........'],
+    parts: ['....#....', '.#.###.#.', '..#####..', '.###.###.', '###...###', '.###.###.', '..#####..', '.#.###.#.', '....#....'],
+    chips: ['..#.#.#..', '.........', '#.#####.#', '..#...#..', '#.#.#.#.#', '..#...#..', '#.#####.#', '.........', '..#.#.#..'],
+    fuel: ['....#....', '....##...', '...###...', '..#####..', '.###.###.', '.##...##.', '.##...##.', '..##.##..', '...###...'],
+    credits: ['..#####..', '.#.....#.', '#...#...#', '#..###..#', '#..#....#', '#...##..#', '#..###..#', '.#..#..#.', '..#####..'],
+    happy: ['..#####..', '.#.....#.', '#..#.#..#', '#..#.#..#', '#.......#', '#.#...#.#', '#..###..#', '.#.....#.', '..#####..'],
+    sad: ['..#####..', '.#.....#.', '#..#.#..#', '#..#.#..#', '#.......#', '#..###..#', '#.#...#.#', '.#.....#.', '..#####..']
   };
   const PLANE = ['...#...', '...#...', '..###..', '#######', '...#...', '..###..', '.......'];
+  const SHIP = ['..........', '.....##...', '..##.##...', '..##.###..', '##########', '.########.', '..######..', '..........'];
   UG.ICONS = ICONS;
 
   // Small icon image for HTML buttons
@@ -58,8 +63,8 @@
       this.autoRotate = true;
       this.clouds = true;
       this.hoverCell = -1;
-      this.hoverOwner = 0;
-      this.preview = null; // {type, cell, ok}
+      this.hoverState = 0; this.selState = 0; this.focusPower = 0;
+      this.clock = 0; // game days, drives the ships and planes
       this.art = document.createElement('canvas');
       this.actx = this.art.getContext('2d');
       this.cellColor = new Uint32Array(world.N);
@@ -71,7 +76,6 @@
 
     setSim(sim) {
       this.sim = sim;
-      this.iconCache.clear();
       this.refreshAll();
     }
 
@@ -90,36 +94,28 @@
     }
 
     updateCell(i) {
-      const bc = this.baseRGB;
+      const bc = this.baseRGB, w = this.w;
       let r = bc[i * 3], g = bc[i * 3 + 1], b = bc[i * 3 + 2];
-      const sim = this.sim;
-      if (sim) {
-        const o = sim.owner[i];
-        if (o > 0) {
-          const pc = sim.players[o].rgb;
-          const nb = this.w.nb, k = i * 4, own = sim.owner;
-          let border = false;
-          for (let d = 0; d < 4; d++) { const j = nb[k + d]; if (j >= 0 && own[j] !== o) { border = true; break; } }
-          if (border) {
-            r = r * 0.12 + Math.min(255, pc[0] * 1.1 + 25) * 0.88;
-            g = g * 0.12 + Math.min(255, pc[1] * 1.1 + 25) * 0.88;
-            b = b * 0.12 + Math.min(255, pc[2] * 1.1 + 25) * 0.88;
-          } else {
-            r = r * 0.58 + pc[0] * 0.42; g = g * 0.58 + pc[1] * 0.42; b = b * 0.58 + pc[2] * 0.42;
-          }
+      const o = w.powerOf[i];
+      if (o) {
+        const pc = this.powerRGB[o], nb = w.nb, k = i * 4, st = w.stateOf[i];
+        let edge = 0;
+        for (let d = 0; d < 4; d++) {
+          const j = nb[k + d];
+          if (j < 0 || w.stateOf[j] === st) continue;
+          if (w.powerOf[j] !== o) { edge = 2; break; }
+          if (d === 1 || d === 2) edge = 1; // one cell thick between two states of the same power
         }
-        const sc = sim.scorch[i];
-        if (sc) {
-          const f = sc / 255 * 0.75;
-          r = r * (1 - f) + 30 * f; g = g * (1 - f) + 22 * f; b = b * (1 - f) + 18 * f;
-        }
+        const m = edge === 2 ? 0.92 : 0.56;
+        r = r * (1 - m) + pc[0] * m; g = g * (1 - m) + pc[1] * m; b = b * (1 - m) + pc[2] * m;
+        if (edge === 1) { r *= 0.62; g *= 0.62; b *= 0.62; }
       }
       this.cellColor[i] = ((255 << 24) | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0)) >>> 0;
     }
 
     refreshAll() {
+      this.powerRGB = UG.POWERS.map(p => p && UG.hexToRgb(p.color));
       for (let i = 0; i < this.w.N; i++) this.updateCell(i);
-      if (this.sim) { this.sim.dirty.length = 0; this.sim.dirtyFlag.fill(0); }
     }
 
     resize() {
@@ -364,14 +360,15 @@
       const buf = this.buf32, cc = this.cellColor, w = this.w, W = w.W;
       const clouds = this.clouds ? w.cloud : null;
       const shift = Math.floor(now * 0.0004) % W;
-      const own = this.sim ? this.sim.owner : null;
-      const ho = this.hoverOwner;
+      const so = w.stateOf, po = w.powerOf, hs = this.hoverState, ss = this.selState, fp = this.focusPower;
       const rowOf = w.rowOf, colOf = w.colOf;
       for (let k = 0; k < n; k++) {
         const c = cells[k];
         const col = cc[c];
         let r = col & 255, g = (col >>> 8) & 255, b = (col >>> 16) & 255;
-        if (ho && own[c] === ho) { r += (255 - r) >> 3; g += (255 - g) >> 3; b += (255 - b) >> 3; }
+        if (hs && so[c] === hs) { r += (255 - r) >> 3; g += (255 - g) >> 3; b += (255 - b) >> 3; }
+        if (ss && so[c] === ss) { r += (255 - r) >> 2; g += (255 - g) >> 2; b += (255 - b) >> 2; }
+        if (fp && po[c] && po[c] !== fp) { r = (r * 140) >> 8; g = (g * 140) >> 8; b = (b * 140) >> 8; }
         if (clouds) {
           const a = clouds[rowOf[c] * W + ((colOf[c] + shift) % W)];
           if (a) { r += ((238 - r) * a) >> 8; g += ((242 - g) * a) >> 8; b += ((250 - b) * a) >> 8; }
@@ -400,12 +397,6 @@
       }
       if (this.autoRotate) { this.lon0 += dt * 0.06; this.projDirty = true; }
       if (this.projDirty) this.rebuildProjection();
-      const sim = this.sim;
-      if (sim && sim.dirty.length) {
-        const d = sim.dirty, f = sim.dirtyFlag;
-        for (let k = 0; k < d.length; k++) { this.updateCell(d[k]); f[d[k]] = 0; }
-        d.length = 0;
-      }
       this.paintGlobe(now);
 
       const ctx = this.ctx, dpr = this.dpr;
@@ -418,7 +409,7 @@
       if (moonPos) this.drawMoon(moonPos);
       ctx.drawImage(this.art, 0, 0, W, H);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (sim) this.drawOverlays(now);
+      this.drawOverlays(now);
     }
 
     moonPos(now) {
@@ -460,25 +451,26 @@
       const key = 'sp|' + kind + '|' + rgb.join(',') + '|' + u;
       let c = this.iconCache.get(key);
       if (c) return c;
-      const bm = kind === 'plane' ? PLANE : ['.......', '...#...', '...##..', '...#...', '#######', '.#####.', '.......'];
-      const n = bm.length, size = n * u + 2;
+      const bm = kind === 'plane' ? PLANE : SHIP;
+      const n = bm.length, m = bm[0].length;
       c = document.createElement('canvas');
-      c.width = size; c.height = size;
+      c.width = m * u + 2; c.height = n * u + 2;
       const x = c.getContext('2d');
       // dark outline first, then the colour
       x.fillStyle = 'rgba(5,7,16,0.9)';
-      for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (bm[r][k] === '#') x.fillRect(k * u, r * u, u + 2, u + 2);
+      for (let r = 0; r < n; r++) for (let k = 0; k < m; k++) if (bm[r][k] === '#') x.fillRect(k * u, r * u, u + 2, u + 2);
       x.fillStyle = UG.rgbStr(rgb.map(v => Math.min(255, v + 40)));
-      for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (bm[r][k] === '#') x.fillRect(1 + k * u, 1 + r * u, u, u);
+      for (let r = 0; r < n; r++) for (let k = 0; k < m; k++) if (bm[r][k] === '#') x.fillRect(1 + k * u, 1 + r * u, u, u);
       this.iconCache.set(key, c);
       return c;
     }
 
-    drawSprite(sp, x, y, ang) {
+    drawSprite(sp, x, y, ang, flip) {
       const ctx = this.ctx;
       ctx.save();
       ctx.translate(Math.round(x), Math.round(y));
       if (ang) ctx.rotate(ang);
+      if (flip) ctx.scale(-1, 1);
       ctx.drawImage(sp, -sp.width / 2, -sp.height / 2);
       ctx.restore();
     }
@@ -486,351 +478,87 @@
     // screen position of a point given as a 3D unit vector (times h for altitude)
     projV(v, B, h) { return this.project(v[0] * (h || 1), v[1] * (h || 1), v[2] * (h || 1), B); }
 
-    // ---------- flows: trade ships, cargo planes, troop columns (eye candy that follows real routes) ----------
-    stepFlows(B) {
-      const sim = this.sim, w = this.w, now = sim.time;
-      if (!this.flows || this.flowSim !== sim) { this.flows = []; this.flowSim = sim; this.routes = new Map(); this.nextFlow = 0; }
-      this.flows = this.flows.filter(f => now - f.t0 < f.dur && now >= f.t0 - 0.01);
-      if (now < this.nextFlow || this.flows.length > 170) return;
-      this.nextFlow = now + 0.35;
-      const vis = c => this.projectCell(c, B).z > 0.05;
-      const rng = Math.random;
-      const factories = new Map();
-      for (const st of sim.structs.values()) {
-        if (st.type !== 'factory' || !st.built) continue;
-        if (!factories.has(st.owner)) factories.set(st.owner, []);
-        factories.get(st.owner).push(st);
-      }
-      // troop columns from supply points to the front of every attack on screen
-      for (const a of sim.attacks) {
-        if (!a.cand.length || rng() > 0.7) continue;
-        const to = a.cand[(rng() * a.cand.length) | 0];
-        if (!vis(to)) continue;
-        const P = sim.players[a.attacker];
-        let from = a.base >= 0 ? a.base : -1, bd = -2;
-        for (const s of P.supply) { const d = w.dot(s, to); if (d > bd) { bd = d; from = s; } }
-        if (from < 0) continue;
-        const cells = Math.acos(UG.clamp(w.dot(from, to), -1, 1)) / w.cellRad;
-        this.flows.push({ kind: 'troop', owner: a.attacker, a: from, b: to, t0: now, dur: Math.max(0.6, cells / 9) });
-      }
-      // trade between ports and airports on different land masses
-      for (let id = 1; id < sim.players.length; id++) {
-        const P = sim.players[id];
-        if (!P.alive || rng() > 0.12) continue;
-        if (P.ports.length > 1) {
-          const a = P.ports[(rng() * P.ports.length) | 0], b = P.ports[(rng() * P.ports.length) | 0];
-          if (a !== b && w.comp[a.cell] !== w.comp[b.cell] && (vis(a.cell) || vis(b.cell))) {
-            const key = a.cell + '|' + b.cell;
-            let path = this.routes.get(key);
-            if (path === undefined) { path = sim.waterPath(b.cell, id, a.cell); this.routes.set(key, path); }
-            if (path) this.flows.push({ kind: 'ship', owner: id, path, t0: now, dur: Math.max(3, path.length / 5) });
-          }
-        }
-        if (P.airports.length > 1) {
-          const a = P.airports[(rng() * P.airports.length) | 0], b = P.airports[(rng() * P.airports.length) | 0];
-          if (a !== b && (vis(a.cell) || vis(b.cell))) {
-            const cells = Math.acos(UG.clamp(w.dot(a.cell, b.cell), -1, 1)) / w.cellRad;
-            this.flows.push({ kind: 'cargo', owner: id, a: a.cell, b: b.cell, t0: now, dur: Math.max(2, cells / 8) });
-          }
-        }
-        // goods rolling from a factory on screen to the capital
-        const fs = factories.get(id);
-        if (fs && rng() < 0.5) {
-          const cap = sim.structs.get(P.capitalId);
-          const f = fs[(rng() * fs.length) | 0];
-          if (cap && w.comp[f.cell] === w.comp[cap.cell] && vis(f.cell)) {
-            const cells = Math.acos(UG.clamp(w.dot(f.cell, cap.cell), -1, 1)) / w.cellRad;
-            this.flows.push({ kind: 'goods', owner: id, a: f.cell, b: cap.cell, t0: now, dur: Math.max(1, cells / 5) });
-          }
-        }
-      }
-    }
-
-    drawFlows(B, u) {
-      if (!this.flows) return;
-      const ctx = this.ctx, sim = this.sim, w = this.w, now = sim.time;
-      for (const f of this.flows) {
-        const t = UG.clamp((now - f.t0) / f.dur, 0, 1);
-        const rgb = sim.players[f.owner].rgb;
-        if (f.kind === 'ship') {
-          const pos = t * (f.path.length - 1), i0 = Math.floor(pos), i1 = Math.min(f.path.length - 1, i0 + 1), k = pos - i0;
-          const c0 = f.path[i0], c1 = f.path[i1];
-          const p = this.project(w.vx[c0] + (w.vx[c1] - w.vx[c0]) * k, w.vy[c0] + (w.vy[c1] - w.vy[c0]) * k, w.vz[c0] + (w.vz[c1] - w.vz[c0]) * k, B);
-          if (p.z < 0.05) continue;
-          this.drawSprite(this.spriteCanvas('ship', rgb, Math.max(1, u - 1)), p.x, p.y, 0);
-        } else if (f.kind === 'cargo') {
-          const v = slerp(w, f.a, f.b, t), v2 = slerp(w, f.a, f.b, Math.min(1, t + 0.02));
-          const h = 1 + 0.05 * Math.sin(Math.PI * t);
-          const p = this.projV(v, B, h), p2 = this.projV(v2, B, h);
-          if (p.z < 0.05) continue;
-          this.drawSprite(this.spriteCanvas('plane', rgb, Math.max(1, u - 1)), p.x, p.y, Math.atan2(p2.y - p.y, p2.x - p.x) + Math.PI / 2);
-        } else {
-          const p = this.projV(slerp(w, f.a, f.b, t), B);
-          if (p.z < 0.05) continue;
-          const s = f.kind === 'troop' ? Math.max(2, u + 1) : Math.max(2, u);
-          ctx.fillStyle = 'rgba(5,7,16,0.85)';
-          ctx.fillRect(Math.round(p.x - s / 2) - 1, Math.round(p.y - s / 2) - 1, s + 2, s + 2);
-          ctx.fillStyle = f.kind === 'troop' ? UG.rgbStr(rgb.map(v => Math.min(255, v + 60))) : '#ffe082';
-          ctx.fillRect(Math.round(p.x - s / 2), Math.round(p.y - s / 2), s, s);
-        }
-      }
-    }
-
-    // ---------- planes on missions ----------
-    drawMissions(B, u, now) {
-      const sim = this.sim, w = this.w, ctx = this.ctx;
-      const C = UG.C;
-      const pos = [];
-      for (const m of sim.missions) {
-        const rgb = sim.players[m.owner].rgb;
-        const sp = this.spriteCanvas('plane', rgb, Math.max(1, u));
-        const n = Math.min(m.planes, 5);
-        if (m.phase === 'loiter') {
-          // circle over the target
-          const c = m.to;
-          const nx = w.vx[c], ny = w.vy[c], nz = w.vz[c];
-          let ex = -ny, ey = nx, ez = 0;
-          const el = Math.hypot(ex, ey) || 1; ex /= el; ey /= el;
-          const fx = ny * ez - nz * ey, fy = nz * ex - nx * ez, fz = nx * ey - ny * ex;
-          const rad = C.AIR_RADIUS * 0.55 * w.cellRad;
+    // Ships and planes between the powers. Every trade deal adds ships, friendly powers also fly and sail on their own.
+    drawTraffic(B, u) {
+      const sim = this.sim, w = this.w, t = this.clock;
+      const lanes = new Map();
+      const add = (a, b, n, mine) => { const k = a < b ? a * 8 + b : b * 8 + a; const l = lanes.get(k) || { a: Math.min(a, b), b: Math.max(a, b), n: 0, mine: false }; l.n += n; l.mine = l.mine || mine; lanes.set(k, l); };
+      for (let a = 1; a < 8; a++) for (let b = a + 1; b < 8; b++) if (!sim || sim.rel[a][b] > 0) add(a, b, 1, false);
+      if (sim) for (const d of sim.deals) add(d.a, d.b, 2, d.a === sim.human || d.b === sim.human);
+      for (const l of lanes.values()) {
+        const path = UG.seaRoute(w, l.a, l.b);
+        if (path) {
+          const n = Math.min(6, l.n), trip = path.length / 9; // days for one crossing
           for (let k = 0; k < n; k++) {
-            const a = now / 900 + m.id * 1.7 + k * 2 * Math.PI / n;
-            const ca = Math.cos(a) * rad, sa = Math.sin(a) * rad;
-            const v = [nx + ex * ca + fx * sa, ny + ey * ca + fy * sa, nz + ez * ca + fz * sa];
-            const p = this.projV(v, B, 1.02);
-            if (p.z < 0.05) continue;
-            const a2 = a + 0.1, v2 = [nx + ex * Math.cos(a2) * rad + fx * Math.sin(a2) * rad, ny + ey * Math.cos(a2) * rad + fy * Math.sin(a2) * rad, nz + ez * Math.cos(a2) * rad + fz * Math.sin(a2) * rad];
-            const p2 = this.projV(v2, B, 1.02);
-            this.drawSprite(sp, p.x, p.y, Math.atan2(p2.y - p.y, p2.x - p.x) + Math.PI / 2);
-            pos.push({ m, x: p.x, y: p.y });
-          }
-          // bombs falling
-          if (m.kind === 'bomb' && (Math.floor(now / 120) + m.id) % 3 === 0) {
-            const p = this.projectCell(m.to, B);
-            if (p.z > 0.05) {
-              const r = C.AIR_RADIUS * this.cellPx * 0.6;
-              ctx.fillStyle = '#ffd54f';
-              for (let k = 0; k < 3; k++) ctx.fillRect(Math.round(p.x + (Math.random() - 0.5) * r * 2), Math.round(p.y + (Math.random() - 0.5) * r * 2), 2, 3);
-            }
-          }
-        } else {
-          const t = UG.clamp(m.t / m.dur, 0, 1);
-          const a = m.phase === 'out' ? m.from : m.from, b = m.phase === 'out' ? m.to : m.home;
-          const h = 1 + 0.04 * Math.sin(Math.PI * t);
-          for (let k = 0; k < n; k++) {
-            const tk = Math.max(0, t - k * 0.015);
-            const v = slerp(w, a, b, tk), v2 = slerp(w, a, b, Math.min(1, tk + 0.02));
-            const p = this.projV(v, B, h), p2 = this.projV(v2, B, h);
-            if (p.z < 0.05) continue;
-            const off = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 5;
-            this.drawSprite(sp, p.x + off, p.y + Math.abs(off) * 0.5, Math.atan2(p2.y - p.y, p2.x - p.x) + Math.PI / 2);
-            pos.push({ m, x: p.x + off, y: p.y });
+            const x = (t / trip + k * 2 / n + l.a * 0.37 + l.b * 0.71) % 2, back = x > 1;
+            const f = (back ? 2 - x : x) * (path.length - 1), i = Math.floor(f), j = Math.min(path.length - 1, i + 1), q = f - i;
+            const v = [0, 1, 2].map(m => path[i][m] + (path[j][m] - path[i][m]) * q);
+            const p = this.projV(v, B);
+            if (p.z < 0.06) continue;
+            const ahead = this.projV(path[UG.clamp(i + (back ? -3 : 3), 0, path.length - 1)], B);
+            const sp = this.spriteCanvas('ship', this.powerRGB[k % 2 ? l.a : l.b], l.mine ? u + 1 : Math.max(1, u));
+            this.drawSprite(sp, p.x, p.y, 0, ahead.x < p.x);
           }
         }
-        if (m.planes > 0 && (m.owner === 1 || this.zoom > 1.6)) {
-          const p = this.projectCell(m.phase === 'loiter' ? m.to : m.to, B);
-          if (m.phase === 'loiter' && p.z > 0.05) this.text('✈' + m.planes, p.x, p.y - C.AIR_RADIUS * this.cellPx * 0.75, 10, '#fff');
-        }
-      }
-      // tracers between hostile planes close together
-      if (pos.length > 1) {
-        ctx.strokeStyle = 'rgba(255,240,180,0.85)';
-        ctx.lineWidth = 1;
-        for (let i = 0; i < pos.length; i++) {
-          for (let j = i + 1; j < pos.length; j++) {
-            const a = pos[i], b = pos[j];
-            if (a.m.owner === b.m.owner || Math.abs(a.x - b.x) + Math.abs(a.y - b.y) > 60 || Math.random() > 0.15) continue;
-            ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(a.x + (b.x - a.x) * 0.6, a.y + (b.y - a.y) * 0.6);
-            ctx.stroke();
+        // passenger and cargo flights between the capitals
+        if (!sim || sim.rel[l.a][l.b] > 5) {
+          const a = UG.STATES[UG.CAPITAL[l.a]].cell, b = UG.STATES[UG.CAPITAL[l.b]].cell;
+          const far = Math.acos(UG.clamp(w.dot(a, b), -1, 1)) / w.cellRad, trip = far / 26;
+          const x = (t / trip + l.a * 0.53 + l.b * 0.29) % 2.6;
+          if (x < 2 && Math.abs(x - 1) > 0.04) {
+            const back = x > 1, f = back ? 2 - x : x, h = 1 + 0.045 * Math.sin(Math.PI * f);
+            const p = this.projV(slerp(w, a, b, f), B, h), p2 = this.projV(slerp(w, a, b, UG.clamp(f + (back ? -0.02 : 0.02), 0, 1)), B, h);
+            if (p.z > 0.06) this.drawSprite(this.spriteCanvas('plane', this.powerRGB[back ? l.b : l.a], u + 1), p.x, p.y, Math.atan2(p2.y - p.y, p2.x - p.x) + Math.PI / 2);
           }
         }
       }
-    }
-
-    // dashed ring of `rad` cells around a cell
-    ring(cell, rad, B, color, dash) {
-      const p = this.projectCell(cell, B);
-      if (p.z < 0.05) return;
-      const ctx = this.ctx;
-      ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      if (dash) ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, rad * this.cellPx, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
     }
 
     drawOverlays(now) {
-      const ctx = this.ctx, sim = this.sim, w = this.w;
-      const B = this.basis();
-      const cellPx = this.cellPx;
-      const u = UG.clamp(Math.floor(cellPx / 4), 1, 3);
-      const C = UG.C;
-
-      // structures (zoomed out, other players' buildings shrink to dots so the map stays readable)
-      const compact = u === 1;
-      for (const s of sim.structs.values()) {
-        const p = this.projectCell(s.cell, B);
-        if (p.z < 0.08) continue;
-        const pl = sim.players[s.owner];
-        if (compact && s.owner !== 1 && s.type !== 'capital') {
-          const x = Math.round(p.x), y = Math.round(p.y);
-          ctx.fillStyle = 'rgba(5,7,16,0.85)';
-          ctx.fillRect(x - 2, y - 2, 5, 5);
-          ctx.fillStyle = s.built ? '#e8ecff' : '#8796c9';
-          ctx.fillRect(x - 1, y - 1, 3, 3);
-          continue;
-        }
-        const ic = this.iconCanvas(s.type, pl.rgb, u, !s.built);
-        const x = Math.round(p.x - ic.width / 2), y = Math.round(p.y - ic.height / 2);
-        ctx.drawImage(ic, x, y);
-        if (!s.built) {
-          ctx.fillStyle = '#0a0d1c';
-          ctx.fillRect(x, y + ic.height + 1, ic.width, 3);
-          ctx.fillStyle = '#7cff9b';
-          ctx.fillRect(x, y + ic.height + 1, Math.round(ic.width * s.prog), 3);
-        }
-      }
-
-      // trade, goods and troop columns
-      this.stepFlows(B);
-      this.drawFlows(B, u);
-
-      // landing ships
-      for (const b of sim.boats) {
-        const i0 = Math.min(b.path.length - 1, Math.floor(b.pos)), i1 = Math.min(b.path.length - 1, i0 + 1);
-        const t = b.pos - i0, c0 = b.path[i0], c1 = b.path[i1];
-        const vx = w.vx[c0] + (w.vx[c1] - w.vx[c0]) * t, vy = w.vy[c0] + (w.vy[c1] - w.vy[c0]) * t, vz = w.vz[c0] + (w.vz[c1] - w.vz[c0]) * t;
-        const p = this.project(vx, vy, vz, B);
-        if (p.z < 0.05) continue;
-        const rgb = sim.players[b.owner].rgb;
-        const bu = Math.max(2, u);
-        const x = Math.round(p.x), y = Math.round(p.y);
-        ctx.fillStyle = '#0a0d1c';
-        ctx.fillRect(x - 3 * bu - 1, y - 2 * bu - 1, 6 * bu + 2, 4 * bu + 2);
-        ctx.fillStyle = UG.rgbStr(rgb);
-        ctx.fillRect(x - 3 * bu, y, 6 * bu, bu);
-        ctx.fillRect(x - 2 * bu, y + bu, 4 * bu, bu);
-        ctx.fillStyle = '#f4f6ff';
-        ctx.fillRect(x - bu, y - 2 * bu, bu, 2 * bu);
-        ctx.fillRect(x, y - bu, bu, bu);
-        if (this.zoom > 1.4 || b.owner === 1) this.text(UG.fmt(b.troops), x, y - 2 * bu - 6, 10, '#fff');
-      }
-
-      // planes
-      this.drawMissions(B, u, now);
-
-      // missiles: arc with a little altitude
-      for (const m of sim.missiles) {
-        const t = m.t / m.dur;
-        const pts = 18;
-        for (let k = 0; k <= pts; k++) {
-          const s = t * k / pts;
-          const v = slerp(w, m.from, m.to, s);
-          const p = this.projV(v, B, 1 + 0.12 * Math.sin(Math.PI * s));
-          if (p.z < 0) continue;
-          const head = k === pts;
-          ctx.fillStyle = head ? '#ffffff' : `rgba(255,${120 + k * 6},60,${0.25 + 0.75 * k / pts})`;
-          const sz = head ? 5 : 3;
-          ctx.fillRect(Math.round(p.x - sz / 2), Math.round(p.y - sz / 2), sz, sz);
-        }
-        const tp = this.projectCell(m.to, B);
-        if (tp.z > 0 && (Math.floor(now / 250) % 2)) {
-          ctx.strokeStyle = '#ff5252';
-          ctx.lineWidth = 2;
-          const r = (m.r || C.MISSILE_RADIUS) * cellPx;
-          ctx.strokeRect(Math.round(tp.x - r), Math.round(tp.y - r), Math.round(2 * r), Math.round(2 * r));
+      const ctx = this.ctx, sim = this.sim, B = this.basis();
+      const cellPx = this.cellPx, u = UG.clamp(Math.floor(cellPx / 5), 1, 3);
+      this.drawTraffic(B, u);
+      // buildings: your own always as icons, the others as dots until you zoom in
+      if (sim) {
+        for (let s = 1; s < UG.STATES.length; s++) {
+          const S = UG.STATES[s], list = sim.states[s].b;
+          const p0 = this.projectCell(S.cell, B);
+          if (p0.z < -0.1) continue;
+          const icons = S.power === sim.human || cellPx > 8 || s === this.selState;
+          list.forEach((b, i) => {
+            const p = this.projectCell(S.spots[i] || S.cell, B);
+            if (p.z < 0.08) return;
+            const x = Math.round(p.x), y = Math.round(p.y);
+            if (!icons) {
+              ctx.fillStyle = 'rgba(5,7,16,0.85)'; ctx.fillRect(x - 2, y - 2, 5, 5);
+              ctx.fillStyle = '#e8ecff'; ctx.fillRect(x - 1, y - 1, 3, 3);
+              return;
+            }
+            const ic = this.iconCanvas(b.type, this.powerRGB[S.power], Math.max(1, Math.min(u, 2)), !b.lvl || b.stall > 0);
+            const ix = Math.round(x - ic.width / 2), iy = Math.round(y - ic.height / 2);
+            ctx.drawImage(ic, ix, iy);
+            if (b.job) {
+              ctx.fillStyle = '#0a0d1c'; ctx.fillRect(ix, iy + ic.height + 1, ic.width, 3);
+              ctx.fillStyle = '#7cff9b'; ctx.fillRect(ix, iy + ic.height + 1, Math.round(ic.width * (1 - b.job / b.total)), 3);
+            }
+          });
         }
       }
-
-      // explosions, interceptions, bomb puffs, parachutes
-      const step = Math.max(2, Math.round(cellPx / 2));
-      const blob = (x, y, r, color) => {
-        ctx.fillStyle = color;
-        for (let yy = -r; yy <= r; yy += step) {
-          const half = Math.sqrt(Math.max(0, r * r - yy * yy));
-          ctx.fillRect(Math.round(x - half), Math.round(y + yy), Math.round(half * 2), step);
-        }
-      };
-      for (const e of sim.explosions) {
-        const age = sim.time - e.t0;
-        if (e.kind === 'intercept') {
-          const v = slerp(w, e.from, e.cell, e.frac || 0.8);
-          const p = this.projV(v, B, 1 + 0.12 * Math.sin(Math.PI * (e.frac || 0.8)));
-          if (p.z < 0) continue;
-          const k = Math.min(1, age / 1.2);
-          blob(p.x, p.y, 4 + 10 * k, `rgba(140,220,255,${0.9 * (1 - k)})`);
-          continue;
-        }
-        const p = this.projectCell(e.cell, B);
-        if (p.z < 0) continue;
-        if (e.kind === 'bomb') {
-          const k = Math.min(1, age / 1.2);
-          blob(p.x, p.y, Math.max(3, cellPx * (0.6 + 1.2 * k)), `rgba(255,${Math.round(190 - 120 * k)},70,${0.85 * (1 - k)})`);
-        } else if (e.kind === 'para') {
-          const k = Math.min(1, age / 2);
-          for (let i = 0; i < 3; i++) {
-            const x = p.x + (i - 1) * 10, y = p.y - 26 * (1 - k) - 4;
-            ctx.fillStyle = 'rgba(244,246,255,' + (1 - k * 0.6) + ')';
-            ctx.fillRect(Math.round(x - 4), Math.round(y - 4), 9, 3);
-            ctx.fillRect(Math.round(x), Math.round(y + 2), 1, 4);
-          }
-        } else {
-          const k = age / 2;
-          blob(p.x, p.y, (e.r || C.MISSILE_RADIUS) * cellPx * (0.35 + 0.8 * k), `rgba(255,${Math.round(200 - 150 * k)},80,${0.75 * (1 - k)})`);
-        }
+      // capitals and names
+      for (let p = 1; p < 8; p++) {
+        const S = UG.STATES[UG.CAPITAL[p]], q = this.projectCell(S.cell, B);
+        if (q.z < 0.12 || !this.names) continue;
+        const ic = this.iconCanvas('capital', this.powerRGB[p], Math.max(1, Math.min(u, 2)), false);
+        ctx.drawImage(ic, Math.round(q.x - ic.width / 2), Math.round(q.y - ic.height / 2));
+        const size = UG.clamp(cellPx * 3.2, 12, 20);
+        this.text(UG.L(UG.POWERS[p].name), q.x, q.y - ic.height / 2 - size * 0.8, size, sim && p === sim.human ? '#ffffff' : '#dfe5ff', true);
       }
-
-      // labels
-      for (let id = 1; id < sim.players.length; id++) {
-        const p = sim.players[id];
-        if (!p.alive || p.labelCell < 0) continue;
-        const pp = this.projectCell(p.labelCell, B);
-        if (pp.z < 0.2) continue;
-        const fs = Math.min(26, Math.sqrt(p.area) * cellPx * 0.32);
-        if (fs < 8 && id !== 1) continue;
-        const f = Math.max(9, fs);
-        this.text(UG.playerName(p), pp.x, pp.y - f * 0.2, f, id === 1 ? '#ffffff' : '#f0f3ff', true);
-        this.text(UG.fmt(p.troops), pp.x, pp.y + f * 0.95, Math.max(8, f * 0.75), '#ffe082');
-      }
-
-      // mode helpers: airport ranges, enemy shields, build preview
-      const pv = this.preview;
-      if (pv) {
-        const me = sim.players[1];
-        if (pv.type === 'bomb' || pv.type === 'para') {
-          for (const s of me.airports) this.ring(s.cell, sim.airRange(me), B, 'rgba(124,255,155,0.45)', true);
-        }
-        if (pv.type === 'missile' || pv.type === 'bomb') {
-          for (let id = 2; id < sim.players.length; id++) for (const s of sim.players[id].shields) this.ring(s.cell, C.SHIELD_RADIUS, B, 'rgba(140,220,255,0.5)', true);
-        }
-      }
-      if (pv && pv.cell >= 0) {
-        const p = this.projectCell(pv.cell, B);
-        if (p.z > 0) {
-          const col = pv.ok ? '#7cff9b' : '#ff6b6b';
-          ctx.strokeStyle = col;
-          ctx.lineWidth = 2;
-          let r = 0;
-          if (pv.type === 'spawn') r = C.SPAWN_RADIUS;
-          else if (pv.type === 'fort') r = C.FORT_RADIUS;
-          else if (pv.type === 'shield') r = C.SHIELD_RADIUS;
-          else if (pv.type === 'missile') r = pv.r || C.MISSILE_RADIUS;
-          else if (pv.type === 'bomb' || pv.type === 'para') r = C.AIR_RADIUS;
-          if (r) {
-            const pulse = 1 + 0.08 * Math.sin(now / 160);
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, r * cellPx * pulse, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          if (ICONS[pv.type]) {
-            const ic = this.iconCanvas(pv.type, pv.ok ? [124, 255, 155] : [255, 107, 107], u, true);
-            ctx.drawImage(ic, Math.round(p.x - ic.width / 2), Math.round(p.y - ic.height / 2));
-          }
+      if (cellPx > 6.5 || this.selState) {
+        for (let s = 1; s < UG.STATES.length; s++) {
+          if (cellPx <= 6.5 && s !== this.selState) continue;
+          const S = UG.STATES[s], q = this.projectCell(S.cell, B);
+          if (q.z < 0.25) continue;
+          this.text(UG.L(S.name), q.x, q.y + 15 + u * 5, s === this.selState ? 13 : 11, s === this.selState ? '#ffe082' : '#c9d3ff', s === this.selState);
         }
       }
     }

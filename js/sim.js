@@ -1,764 +1,561 @@
 'use strict';
-// Game state: players, ownership, economy, energy, structures, research, supply and unrest.
-// Land and sea combat live in sim-war.js, planes in sim-air.js.
+// The world economy. One step is one day; a month has 30 days. All state is plain data, so saving is JSON.
 (function (UG) {
-  const DT = UG.DT = 0.1;
+  const GK = UG.GOOD_KEYS, G = UG.GOODS, B = UG.BUILDS;
+  const D = 1 / 30;
   const C = UG.C = {
-    // population and money
-    GROWTH: 0.014, TRAIN: 0.003, DEMOB: 0.02,
-    CREDIT_PER_WORKER: 0.05, FACTORY_INCOME: 120, CAPITAL_INCOME: 40, PORT_TRADE: 150,
-    CAP_BASE: 10000, CAP_PER_HAB: 60, CITY_CAP: 12000, BARRACKS_TROOPS: 4000,
-    MIN_ARMY: 0.05, MAX_ARMY: 0.6,
-    // science and energy
-    SCI_CAPITAL: 1, SCI_UNI: 2, ENERGY_CAPITAL: 3, ENERGY_PLANT: 5,
-    // land combat
-    NEUTRAL_COST: 10, ENEMY_BASE: 6, ENEMY_DENS: 5, DEF_LOSS: 0.9,
-    RATE_BASE: 0.3, RATE_DIV: 80, RATE_MAX_N: 3, RATE_MAX_P: 1.0,
-    SUPPLY_FREE: 14, SUPPLY_SLOPE: 25,
-    FORT_RADIUS: 7, FORT_MULT: 2.2, CAPITAL_RADIUS: 5, CAPITAL_MULT: 1.6,
-    // sea
-    BOAT_SPEED: 0.6, MAX_BOATS: 2, PORT_BOATS: 2,
-    // missiles
-    MISSILE_COST: 30000, MISSILE_COOLDOWN: 30, MISSILE_RADIUS: 6,
-    SHIELD_RADIUS: 10, SHIELD_CHANCE: 0.7,
-    // air
-    PLANE_COST: 4000, PLANE_TIME: 15, PLANES_PER_AIRPORT: 4, AIR_RANGE: 32, AIR_RADIUS: 5,
-    PLANE_SPEED: 6, LOITER: 6, PARA_PER_PLANE: 800, BOMB_DECAY: 40,
-    // flow of the game
-    PROTECTION: 360, START_POP: 4000, START_CREDITS: 6000, SPAWN_RADIUS: 3, STRUCT_SPACING: 2.5,
-    UNREST_FREE: 0.15, UNREST_K: 3, REBEL_SHARE: 0.18, MAX_PLAYERS: 40
+    TAX: 26, TAX_MUL: [0.7, 1, 1.35], TAX_HAPPY: [12, 0, -15],
+    NEED: 1.6, UPKEEP: 9, FEE: 0.08, RICH: [0, 0.7, 1, 1.35], SUN: [0.4, 0.75, 1, 1.25],
+    DEPLETE: 0.007, FLOOR: 0.2, HAPPY: 55, CRISIS_HAPPY: 22, CRISIS_MONTHS: 4, DEALS: 4, BROKE: 0.5,
+    GROWTH: { energy: 0.004, metal: 0.004, rare: 0.004, parts: 0.009, chips: 0.016, fuel: 0.014 },
+    PUBLIC: 0.62, PUBLIC_GROWTH: 0.014, COST: 1.5, LEVEL_COST: 0.75
   };
-
-  UG.STRUCTS = {
-    capital: { cost: 0, mult: 1, time: 0 },
-    city: { cost: 15000, mult: 1.3, time: 20 },
-    factory: { cost: 12000, mult: 1.3, time: 20, power: 1 },
-    plant: { cost: 10000, mult: 1.3, time: 25 },
-    university: { cost: 20000, mult: 1.35, time: 30, power: 1 },
-    barracks: { cost: 10000, mult: 1.35, time: 15 },
-    fort: { cost: 20000, mult: 1.4, time: 30 },
-    port: { cost: 15000, mult: 1.35, time: 25, coast: true },
-    airport: { cost: 25000, mult: 1.4, time: 30, power: 1, req: 'aviation' },
-    silo: { cost: 60000, mult: 1.5, time: 40, power: 1, req: 'rocketry' },
-    shield: { cost: 40000, mult: 1.45, time: 35, power: 1, req: 'missileDefense' }
-  };
-  UG.BUILD_ORDER = ['city', 'factory', 'plant', 'university', 'barracks', 'fort', 'port', 'airport', 'silo', 'shield'];
-  const STRUCT_TYPES = Object.keys(UG.STRUCTS);
-  // structures that keep troops supplied around them
-  const SUPPLY = { capital: 1, city: 1, barracks: 1, fort: 1, port: 1, airport: 1 };
-
-  // One level each. row/col place them in the research screen; req are prerequisites.
-  UG.TECHS = {
-    automation: { br: 'econ', row: 0, col: 0, cost: 15000, work: 1200 },
-    smartCities: { br: 'econ', row: 1, col: 0, cost: 25000, work: 2100, req: ['automation'] },
-    nuclear: { br: 'econ', row: 1, col: 1, cost: 40000, work: 3600, req: ['automation'] },
-    globalTrade: { br: 'econ', row: 2, col: 0, cost: 35000, work: 3000, req: ['smartCities'] },
-    fusion: { br: 'econ', row: 2, col: 1, cost: 120000, work: 10500, req: ['nuclear'] },
-    infantry: { br: 'army', row: 0, col: 0, cost: 12000, work: 1050 },
-    conscription: { br: 'army', row: 1, col: 0, cost: 20000, work: 1800, req: ['infantry'] },
-    armor: { br: 'army', row: 1, col: 1, cost: 35000, work: 3000, req: ['infantry'] },
-    fortification: { br: 'army', row: 2, col: 0, cost: 30000, work: 2700, req: ['conscription'] },
-    supplyNet: { br: 'army', row: 2, col: 1, cost: 45000, work: 3900, req: ['armor'] },
-    navy: { br: 'air', row: 0, col: 0, cost: 15000, work: 1350 },
-    aviation: { br: 'air', row: 0, col: 1, cost: 25000, work: 2100 },
-    airborne: { br: 'air', row: 1, col: 0, cost: 40000, work: 3300, req: ['aviation'] },
-    jets: { br: 'air', row: 1, col: 1, cost: 45000, work: 3900, req: ['aviation'] },
-    stealth: { br: 'air', row: 2, col: 1, cost: 90000, work: 7800, req: ['jets'] },
-    rocketry: { br: 'rocket', row: 0, col: 0, cost: 40000, work: 3600 },
-    missileDefense: { br: 'rocket', row: 1, col: 0, cost: 35000, work: 3000, req: ['rocketry'] },
-    ballistic: { br: 'rocket', row: 1, col: 1, cost: 70000, work: 6000, req: ['rocketry'] },
-    satellites: { br: 'rocket', row: 2, col: 0, cost: 60000, work: 5400, req: ['missileDefense'] },
-    spaceProgram: { br: 'rocket', row: 3, col: 0, cost: 200000, work: 18000, req: ['satellites'] }
-  };
-  UG.TECH_KEYS = Object.keys(UG.TECHS);
-  UG.BRANCHES = ['econ', 'army', 'air', 'rocket'];
-  UG.MAX_QUEUE = 5;
-
-  // Kardashev scale from the real formula K = (log10(P) - 6) / 10, P in watts.
-  UG.kardashev = p => {
-    const total = p.workers + p.troops + p.field;
-    const watts = 2.5e12 * (p.energyProd + total / 5000);
-    return Math.max(0, (Math.log10(Math.max(1, watts)) - 6) / 10);
-  };
-
-  const emptyCount = () => { const o = {}; for (const k of STRUCT_TYPES) o[k] = 0; return o; };
-
-  UG.newPlayer = function (id, o) {
-    const tech = {};
-    for (const k of UG.TECH_KEYS) tech[k] = 0;
-    return {
-      id, name: o.name || '', nameParts: o.nameParts || null,
-      color: o.color, rgb: UG.hexToRgb(o.color),
-      isBot: !!o.isBot, persona: o.persona || null, rebelOf: o.rebelOf || 0,
-      alive: false, spawned: false, eliminatedAt: 0,
-      cells: 0, area: 0, hab: 0, effHab: 0, maxArea: 0,
-      workers: 0, troops: 0, field: 0,
-      credits: 0, income: 0, growth: 0, cap: C.CAP_BASE, train: 0,
-      army: 0.3,
-      energyProd: 0, energyUse: 0, power: 1, science: 0, unrest: 0,
-      tech, research: null, queue: [],
-      planes: 0, planesOut: 0, planeProg: 0, planeCap: 0,
-      capitalId: 0, count: emptyCount(), countAll: emptyCount(), countOwn: emptyCount(),
-      defStructs: [], silos: [], shields: [], airports: [], ports: [], supply: [],
-      portComps: new Set(), airComps: new Set(), homeComp: -1, comps: [],
-      cx: 0, cy: 0, cz: 0, labelCell: -1,
-      lastAttackedBy: {}, notified: {}, warned: {},
-      ai: null
-    };
-  };
-
-  UG.playerName = function (p) {
-    if (!p) return UG.t('neutral');
-    if (p.nameParts) {
-      const L = UG.lang === 'tr' ? 'tr' : 'en';
-      return UG.BOT_ADJ[L][p.nameParts[0]] + ' ' + UG.BOT_NOUN[L][p.nameParts[1]];
-    }
-    return p.name;
-  };
+  const zero = () => { const o = {}; for (const k of GK) o[k] = 0; return o; };
+  const mod = (p, k) => { const m = UG.POWERS[p].mods[k]; return m == null ? 1 : m; };
+  const ok = extra => Object.assign({ ok: true }, extra);
+  const no = why => ({ ok: false, why });
 
   class Sim {
-    constructor(world, settings) {
-      this.w = world;
-      this.settings = settings;
-      this.rng = new UG.RNG((settings.seed | 0) ^ 0x9e3779b9);
-      const N = world.N;
-      this.owner = new Uint16Array(N);
-      this.structAt = new Int32Array(N).fill(-1);
-      this.scorch = new Uint8Array(N);
-      this.scorchList = [];
-      this.dirty = [];
-      this.dirtyFlag = new Uint8Array(N);
-      this.players = [null];
-      this.structs = new Map();
-      this.nextStructId = 1;
-      this.attacks = [];
-      this.nextAttackId = 1;
-      this.boats = [];
-      this.nextBoatId = 1;
-      this.missiles = [];
-      this.missions = [];
-      this.nextMissionId = 1;
-      this.bombed = [];
-      this.explosions = [];
-      this.time = 0;
-      this.tickN = 0;
-      this.phase = 'spawn';
-      this.protectionLeft = C.PROTECTION;
-      this.listeners = [];
-      this.adj = null; this.adjN = null; this.coastN = null;
-      this.parent = new Int32Array(N);
-      this.won = null;
+    constructor(o) {
+      if (o.save) { Object.assign(this, o.save); this.rng = new UG.RNG(1); this.rng.s = o.save.rngS; this.listeners = []; return; }
+      this.seed = o.seed; this.human = o.power || 0;
+      this.rng = new UG.RNG(o.seed ^ 0x51f15e); this.listeners = [];
+      this.day = 0; this.phase = 'play'; this.lastEvent = 0; this.nextId = 1;
+      this.deals = []; this.offers = []; this.events = []; this.news = []; this.paper = null; this.seen = {};
+      this.volume = 0; this.leader = 0;
+      this.market = { price: {}, hist: {}, D0: {}, S0: {} };
+      for (const g of GK) { this.market.price[g] = G[g].base; this.market.hist[g] = [G[g].base]; }
+      this.rel = UG.POWERS.map(() => new Array(8).fill(0));
+      for (const [a, b, v] of UG.START_REL) this.rel[a][b] = this.rel[b][a] = v;
+      this.states = UG.STATES.map(S => {
+        if (!S) return null;
+        const list = [];
+        for (const t in S.start) list.push({ type: t, lvl: S.start[t], job: 0, total: 0, stall: 0 });
+        return { left: { energy: 1, metal: 1, rare: 1 }, b: list };
+      });
+      this.powers = UG.POWERS.map(P => {
+        if (!P) return null;
+        const human = P.id === this.human;
+        const p = { id: P.id, human, credits: P.credits, stock: zero(), rate: zero(), make: zero(), use: zero(), auto: {}, happy: 55, tax: 1,
+          crisis: 0, mood: [], short: 0, boost: 0, inc: {}, net: 0, score: 0, fails: 0 };
+        for (const g of GK) p.auto[g] = { buy: !human || g === 'energy', sell: !human, keep: { energy: 40, metal: 40, rare: 20, parts: 20, chips: 10, fuel: 10 }[g] };
+        Object.assign(p.stock, { energy: 60, metal: 45, rare: 30, parts: 30, chips: 16, fuel: 16 });
+        return p;
+      });
+      // balance the outside world so that prices start calm
+      for (let i = 1; i < 8; i++) this.produce(this.powers[i], 0);
+      for (const g of GK) {
+        let net = 0;
+        for (let i = 1; i < 8; i++) net += this.powers[i].rate[g];
+        const s0 = this.market.S0[g] = G[g].depth * 0.16;
+        this.market.D0[g] = Math.max(s0 * 0.4, s0 + net * 0.85);
+      }
+      for (let i = 1; i < 8; i++) this.powers[i].score = this.scoreOf(this.powers[i]);
+      this.addNews('n_start', {}, 9, true);
     }
 
     on(fn) { this.listeners.push(fn); }
-    emit(type, data) { for (const fn of this.listeners) fn(type, data || {}); }
-    feed(key, params, kind) { this.emit('feed', { key, params, kind: kind || 'info' }); }
+    emit(t, d) { for (const f of this.listeners) f(t, d); }
+    get month() { return Math.floor(this.day / 30); }
+    me() { return this.powers[this.human]; }
+    statesOf(pid) { const out = []; for (let s = 1; s < UG.STATES.length; s++) if (UG.STATES[s].power === pid) out.push(s); return out; }
 
-    // ---------- setup ----------
-    setupNew() {
-      const s = this.settings, rng = this.rng;
-      const human = UG.newPlayer(1, { name: s.playerName || UG.t('defaultName'), color: s.playerColor });
-      this.players.push(human);
-      // Bots never get a colour close to the player's, so your land always stands out.
-      const colors = UG.PLAYER_COLORS.filter(c => UG.colorDist(c, s.playerColor) > 110);
-      for (let k = colors.length - 1; k > 0; k--) { const j = rng.int(k + 1); [colors[k], colors[j]] = [colors[j], colors[k]]; }
-      for (let k = 0; k < s.botCount; k++) {
-        const p = UG.newPlayer(k + 2, {
-          isBot: true, color: colors[k % colors.length], nameParts: this.freshName(), persona: rng.pick(UG.PERSONAS)
-        });
-        this.players.push(p);
-        UG.AI.init(this, p);
+    toSave() {
+      const o = {};
+      for (const k of Object.keys(this)) if (k !== 'listeners' && k !== 'rng') o[k] = this[k];
+      o.rngS = this.rng.s;
+      return o;
+    }
+
+    // ---------- production ----------
+    pop(pid) { let t = 0; for (const s of this.statesOf(pid)) t += UG.STATES[s].pop; return Math.pow(t, 0.35); }
+    need(pid) { return C.NEED * this.pop(pid) * mod(pid, 'need') * (0.6 + 0.4 * UG.POWERS[pid].wealth); }
+
+    // What one building makes and uses per month at full speed.
+    output(sid, b, lvl) {
+      const S = UG.STATES[sid], T = B[b.type], pid = S.power, p = this.powers[pid], st = this.states[sid];
+      let f = lvl == null ? b.lvl : lvl;
+      const out = { make: {}, use: {}, credits: (T.credits || 0) * f, lvl: f };
+      let eff = 0.85 + 0.3 * p.happy / 100;
+      if (T.dep) eff *= C.RICH[S.rich[T.dep]] * st.left[T.dep];
+      if (T.sun) eff *= C.SUN[S.sun];
+      if (T.factory) eff *= mod(pid, 'factory') * (p.boost > 0 ? 1.15 : 1);
+      for (const g in T.make) {
+        const own = T.factory ? mod(pid, g) : mod(pid, b.type);
+        out.make[g] = T.make[g] * f * eff * own;
       }
-      this.spawnBots();
-      this.perSecond();
+      const input = T.factory ? mod(pid, 'input') : 1;
+      for (const g in T.use) out.use[g] = T.use[g] * f * input;
+      return out;
     }
 
-    freshName() {
-      const used = new Set();
-      for (let id = 1; id < this.players.length; id++) { const q = this.players[id]; if (q && q.nameParts) used.add(q.nameParts[0] * 100 + q.nameParts[1]); }
-      const nA = UG.BOT_ADJ.en.length, nN = UG.BOT_NOUN.en.length;
-      let a, n, tries = 0;
-      do { a = this.rng.int(nA); n = this.rng.int(nN); tries++; } while (used.has(a * 100 + n) && tries < 300);
-      return [a, n];
-    }
-
-    spawnBots() {
-      const w = this.w, rng = this.rng;
-      const cands = [];
-      for (let i = 0; i < w.N; i++) if (w.land[i] && w.habit[i] >= 0.6 && w.compSize[w.comp[i]] >= 300) cands.push(i);
-      const placed = [];
-      let minDot = Math.cos(0.32);
-      for (let id = 2; id < this.players.length; id++) {
-        const p = this.players[id];
-        for (let tries = 0; tries < 3000; tries++) {
-          const c = cands[rng.int(cands.length)];
-          if (this.owner[c] !== 0) continue;
-          let good = true;
-          for (const q of placed) if (w.dot(c, q) > minDot) { good = false; break; }
-          if (good) { this.spawnPlayer(p, c); placed.push(c); break; }
-          if (tries % 250 === 249) minDot = Math.cos(Math.acos(minDot) * 0.85);
+    // One day of work (dt = 1/30), or a dry run that only fills in the monthly rates (dt = 0).
+    produce(p, dt) {
+      const pid = p.id, make = zero(), use = zero();
+      let city = 0, lvls = 0, cityLvls = 0;
+      const want = this.need(pid);
+      use.energy += want;
+      if (dt) {
+        const got = Math.min(p.stock.energy, want * dt);
+        p.stock.energy -= got;
+        p.short += (1 - got / (want * dt) - p.short) * 0.12;
+      }
+      const run = [];
+      for (const s of this.statesOf(pid)) for (const b of this.states[s].b) if (b.lvl) run.push([s, b]);
+      run.sort((x, y) => (B[x[1].type].factory ? 1 : 0) - (B[y[1].type].factory ? 1 : 0));
+      for (const [s, b] of run) {
+        const T = B[b.type];
+        lvls += b.lvl;
+        if (b.stall > 0) continue;
+        const o = this.output(s, b);
+        let k = 1;
+        if (dt) for (const g in o.use) k = Math.min(k, p.stock[g] / Math.max(1e-6, o.use[g] * dt));
+        k = UG.clamp(k, 0, 1);
+        b.run = k;
+        for (const g in o.use) { use[g] += o.use[g]; if (dt) p.stock[g] -= o.use[g] * dt * k; }
+        for (const g in o.make) { make[g] += o.make[g] * k; if (dt) p.stock[g] += o.make[g] * dt * k; }
+        city += o.credits; if (b.type === 'city') cityLvls += b.lvl;
+        if (T.dep && dt) {
+          const st = this.states[s], fl = UG.POWERS[pid].floor || C.FLOOR, was = st.left[T.dep];
+          st.left[T.dep] = Math.max(fl, was - C.DEPLETE * b.lvl * k * dt * mod(pid, 'deplete') / mod(pid, 'deposit'));
+          for (const mark of [0.6, 0.4, fl + 0.005]) if (was > mark && st.left[T.dep] <= mark) this.addNews(mark > 0.5 ? 'n_dep1' : mark > fl + 0.01 ? 'n_dep2' : 'n_dep3', { S: 's:' + s, G: 'g:' + T.dep, P: 'p:' + pid }, mark > 0.5 ? 4 : 5);
         }
       }
+      for (const g of GK) { p.make[g] = make[g]; p.use[g] = use[g]; p.rate[g] = make[g] - use[g]; }
+      const P = UG.POWERS[pid], years = Math.floor(this.day / 360);
+      const inc = p.inc;
+      inc.tax = C.TAX * this.pop(pid) * P.wealth * C.TAX_MUL[p.tax] * mod(pid, 'tax') * (0.75 + 0.5 * p.happy / 100) * (P.youth ? Math.pow(1 + P.youth, years) : 1);
+      inc.city = city;
+      // salaries, schools, army: people expect a little more every month, so standing still means falling behind
+      inc.public = -C.TAX * this.pop(pid) * P.wealth * C.PUBLIC * (1 + C.PUBLIC_GROWTH * this.day / 30);
+      inc.upkeep = -C.UPKEEP * lvls * mod(pid, 'upkeep');
+      inc.debt = P.debt && this.month < 24 ? -P.debt : 0;
+      inc.interest = p.credits < 0 ? p.credits * 0.02 : 0;
+      inc.exchange = P.exchange ? (this.lastVolume || 0) * P.exchange : 0;
+      p.cityLvls = cityLvls;
+      let sum = 0; for (const k in inc) if (k !== 'trade' && k !== 'deals') sum += inc[k];
+      p.net = sum;
+      if (dt) p.credits += sum * dt;
     }
 
-    spawnPlayer(p, cell) {
-      const rad = C.SPAWN_RADIUS * this.w.cellRad;
-      this.w.forRadius(cell, rad, c => { if (this.w.land[c] && this.owner[c] === 0) this.setOwner(c, p.id); });
-      if (this.owner[cell] !== p.id) this.setOwner(cell, p.id);
-      p.spawned = true; p.alive = true;
-      const pop = C.START_POP;
-      p.workers = pop * (1 - p.army); p.troops = pop * p.army;
-      p.credits = C.START_CREDITS;
-      this.addStruct(p.id, 'capital', cell, true);
-      p.cx = this.w.vx[cell]; p.cy = this.w.vy[cell]; p.cz = this.w.vz[cell];
-      p.labelCell = cell;
+    // ---------- market ----------
+    fee(p) { return C.FEE * mod(p.id, 'fee'); }
+    // Cost of buying (q > 0) or income from selling (q < 0) right now, counting how the trade itself moves the price.
+    quote(p, g, q) {
+      const P0 = this.market.price[g], d = G[g].depth;
+      const raw = Math.abs(P0 * d * (Math.exp(q / d) - 1));
+      if (q > 0) return raw * (1 + this.fee(p));
+      const card = g === 'energy' ? UG.POWERS[p.id].energyCard || 1 : 1;
+      return raw * (1 - this.fee(p)) * card;
     }
-
-    humanSpawn(cell) {
-      if (this.phase !== 'spawn') return { ok: false, reason: 'spawnInvalid' };
-      if (cell < 0 || !this.w.land[cell] || this.owner[cell] !== 0) return { ok: false, reason: 'spawnInvalid' };
-      const minDot = Math.cos(7 * this.w.cellRad);
-      for (const s of this.structs.values()) {
-        if (s.type === 'capital' && this.w.dot(s.cell, cell) > minDot) return { ok: false, reason: 'spawnClose' };
-      }
-      this.spawnPlayer(this.players[1], cell);
-      this.phase = 'play';
-      this.protectionLeft = C.PROTECTION;
-      this.feed('evGameStart', null, 'good');
-      this.perSecond();
-      return { ok: true };
+    trade(p, g, q) {
+      if (!q) return 0;
+      const v = this.quote(p, g, q);
+      this.market.price[g] *= Math.exp(q / G[g].depth);
+      p.stock[g] += q;
+      p.credits += q > 0 ? -v : v;
+      p.tradeM = (p.tradeM || 0) + (q > 0 ? -v : v);
+      this.volume += v;
+      return v;
     }
-
-    // ---------- ownership ----------
-    markDirty(i) {
-      if (i >= 0 && !this.dirtyFlag[i]) { this.dirtyFlag[i] = 1; this.dirty.push(i); }
+    cmdTrade(pid, g, q) {
+      const p = this.powers[pid];
+      if (q < 0) { q = -Math.min(-q, p.stock[g]); if (q > -0.5) return no('noStock'); }
+      else if (this.quote(p, g, q) > p.credits) return no('noCredits');
+      const v = this.trade(p, g, q);
+      return ok({ v, q });
     }
-
-    setOwner(i, nw) {
-      const old = this.owner[i];
-      if (old === nw) return;
-      const w = this.w, ar = w.area[i], hb = w.habit[i] * ar;
-      if (old > 0) { const p = this.players[old]; p.cells--; p.area -= ar; p.hab -= hb; }
-      if (nw > 0) { const p = this.players[nw]; p.cells++; p.area += ar; p.hab += hb; }
-      this.owner[i] = nw;
-      this.markDirty(i);
-      const b = i * 4, nb = w.nb;
-      this.markDirty(nb[b]); this.markDirty(nb[b + 1]); this.markDirty(nb[b + 2]); this.markDirty(nb[b + 3]);
-      if (this.structAt[i] >= 0) this.onStructCellChange(i, old, nw);
-    }
-
-    recomputeTerritory() {
-      for (let id = 1; id < this.players.length; id++) { const p = this.players[id]; p.cells = 0; p.area = 0; p.hab = 0; }
-      const w = this.w;
-      for (let i = 0; i < w.N; i++) {
-        const o = this.owner[i];
-        if (!o) continue;
-        const p = this.players[o];
-        p.cells++; p.area += w.area[i]; p.hab += w.habit[i] * w.area[i];
+    autoTrade(p) {
+      const limit = -this.debtLimit(p) * 0.6;
+      for (const g of GK) {
+        const a = p.auto[g], have = p.stock[g], flow = p.rate[g];
+        if (a.buy && have < a.keep) {
+          const q = Math.min(a.keep - have, Math.max(1, -flow * D * 2, a.keep * 0.1));
+          if (p.credits - this.quote(p, g, q) > limit) this.trade(p, g, q);
+        } else if (a.sell && have > a.keep * 1.1) this.trade(p, g, -Math.min(have - a.keep, Math.max(1, flow * D * 2, (have - a.keep) * 0.08)));
       }
     }
-
-    // ---------- structures ----------
-    // `by` is who built it: only your own buildings raise the price of the next one
-    addStruct(owner, type, cell, built, by) {
-      const s = { id: this.nextStructId++, type, cell, owner, by: by != null ? by : owner, built: !!built, prog: built ? 1 : 0, cd: 0 };
-      this.structs.set(s.id, s);
-      this.structAt[cell] = s.id;
-      if (type === 'capital') this.players[owner].capitalId = s.id;
-      this.recount(owner);
-      return s;
-    }
-
-    removeStruct(s) {
-      this.structs.delete(s.id);
-      if (this.structAt[s.cell] === s.id) this.structAt[s.cell] = -1;
-      const p = this.players[s.owner];
-      if (s.type === 'capital' && p && p.capitalId === s.id) p.capitalId = 0;
-      this.recount(s.owner);
-    }
-
-    recount(pid) {
-      const p = this.players[pid];
-      if (!p) return;
-      const w = this.w, T = p.tech;
-      const c = emptyCount(), ca = emptyCount(), own = emptyCount();
-      p.defStructs = []; p.silos = []; p.shields = []; p.airports = []; p.ports = []; p.supply = [];
-      p.portComps = new Set(); p.airComps = new Set();
-      let use = 0;
-      for (const s of this.structs.values()) {
-        if (s.owner !== pid) continue;
-        ca[s.type]++;
-        if (s.by === pid) own[s.type]++;
-        if (!s.built) continue;
-        c[s.type]++;
-        use += UG.STRUCTS[s.type].power || 0;
-        if (s.type === 'fort' || s.type === 'capital') p.defStructs.push(s);
-        if (s.type === 'silo') p.silos.push(s);
-        if (s.type === 'shield') p.shields.push(s);
-        if (s.type === 'airport') { p.airports.push(s); p.airComps.add(w.comp[s.cell]); }
-        if (s.type === 'port') { p.ports.push(s); p.portComps.add(w.comp[s.cell]); }
-        if (SUPPLY[s.type]) p.supply.push(s.cell);
-      }
-      p.count = c; p.countAll = ca; p.countOwn = own;
-      const cap = this.structs.get(p.capitalId);
-      p.homeComp = cap ? w.comp[cap.cell] : -1;
-      let plant = C.ENERGY_PLANT * (T.nuclear ? 2 : 1) * (T.fusion ? 2 : 1);
-      p.energyProd = ((p.capitalId ? C.ENERGY_CAPITAL : 0) + c.plant * plant) * (T.spaceProgram ? 1.25 : 1);
-      p.energyUse = use;
-      p.power = use > 0 ? Math.min(1, p.energyProd / use) : 1;
-      p.planeCap = c.airport * C.PLANES_PER_AIRPORT;
-    }
-
-    onStructCellChange(i, old, nw) {
-      const s = this.structs.get(this.structAt[i]);
-      if (!s) return;
-      if (nw === 0) {
-        this.removeStruct(s);
-        if (s.type === 'capital' && old > 0) this.relocateCapital(this.players[old]);
-        return;
-      }
-      if (s.type === 'capital') {
-        this.removeStruct(s);
-        this.addStruct(nw, 'city', i, true, old);
-        const op = this.players[old];
-        if (old === 1) this.feed('evCapitalLost', null, 'bad');
-        if (nw === 1) this.feed('evCapitalTaken', { name: UG.playerName(op) }, 'good');
-        this.relocateCapital(op);
-      } else if (old > 0 && this.rng.next() < 0.35) {
-        // some buildings do not survive the fighting
-        this.removeStruct(s);
-      } else {
-        s.owner = nw;
-        this.recount(old);
-        this.recount(nw);
+    stepMarket() {
+      const M = this.market;
+      for (const g of GK) {
+        const x = M.price[g] / G[g].base;
+        const net = M.D0[g] * Math.pow(1 + C.GROWTH[g], this.day / 30) * Math.pow(x, -0.7) - M.S0[g] * Math.pow(x, 0.5);
+        M.price[g] = UG.clamp(M.price[g] * Math.exp(net * D / G[g].depth), G[g].base * 0.3, G[g].base * 8);
       }
     }
 
-    relocateCapital(p) {
-      if (!p || p.cells <= 0 || p.capitalId) return;
-      for (const s of this.structs.values()) {
-        if (s.owner === p.id && s.type === 'city' && s.built) {
-          const cell = s.cell;
-          this.removeStruct(s);
-          this.addStruct(p.id, 'capital', cell, true);
-          return;
-        }
-      }
-      const w = this.w;
-      let best = -1, bd = -2;
-      for (let i = 0; i < w.N; i++) {
-        if (this.owner[i] !== p.id || this.structAt[i] >= 0) continue;
-        const d = w.vx[i] * p.cx + w.vy[i] * p.cy + w.vz[i] * p.cz;
-        if (d > bd) { bd = d; best = i; }
-      }
-      if (best >= 0) this.addStruct(p.id, 'capital', best, true);
+    // ---------- building ----------
+    buildCost(pid, type, lvl) {
+      const T = B[type], p = this.powers[pid], k = 1 + C.LEVEL_COST * lvl;
+      const credits = Math.round(T.cost * C.COST * k * mod(pid, 'build') * (T.dep ? mod(pid, 'mineCost') : 1) / 5) * 5;
+      const parts = Math.round(T.parts * k);
+      const missing = Math.max(0, Math.ceil(parts - p.stock.parts));
+      return { credits, parts, missing, total: credits + (missing ? this.quote(p, 'parts', missing) : 0), days: Math.round(T.months * 30 * mod(pid, 'time')) };
     }
-
-    structCost(p, type) {
-      const S = UG.STRUCTS[type];
-      return Math.round(S.cost * Math.pow(S.mult, p.countOwn[type]) / 100) * 100;
-    }
-
-    canPlace(p, type, cell) {
-      const w = this.w;
-      if (cell < 0 || !w.land[cell] || this.owner[cell] !== p.id) return 'notOwned';
-      if (this.structAt[cell] >= 0) return 'occupied';
-      const S = UG.STRUCTS[type];
-      if (S.req && !p.tech[S.req]) return 'needTech';
-      if (S.coast && !w.coast[cell]) return 'needCoast';
-      const minDot = Math.cos(C.STRUCT_SPACING * w.cellRad);
-      for (const s of this.structs.values()) if (w.dot(s.cell, cell) > minDot) return 'tooClose';
-      if (p.credits < this.structCost(p, type)) return 'noCredits';
+    canBuild(sid, type) {
+      const S = UG.STATES[sid], T = B[type], st = this.states[sid];
+      if (st.b.length >= S.slots) return 'full';
+      if (T.dep && !S.rich[T.dep]) return 'noDeposit';
       return null;
     }
-
-    cmdBuild(pid, type, cell) {
-      const p = this.players[pid];
-      if (!p || !p.alive || !UG.STRUCTS[type] || type === 'capital') return { ok: false, reason: 'notOwned' };
-      const err = this.canPlace(p, type, cell);
-      if (err) return { ok: false, reason: err };
-      p.credits -= this.structCost(p, type);
-      this.addStruct(pid, type, cell, false);
-      return { ok: true };
+    pay(pid, cost) {
+      const p = this.powers[pid];
+      if (p.credits < cost.total) return false;
+      if (cost.missing) this.trade(p, 'parts', cost.missing);
+      p.stock.parts -= cost.parts; p.credits -= cost.credits;
+      return true;
     }
-
-    // Distance in cells from a cell to the player's nearest supply point (capital, city, barracks, fort, port, airport).
-    supplyDist(p, c, base) {
-      const w = this.w;
-      let best = -2;
-      for (const s of p.supply) { const d = w.dot(s, c); if (d > best) best = d; }
-      if (base != null && base >= 0) { const d = w.dot(base, c); if (d > best) best = d; }
-      if (best < -1.5) return 999;
-      return Math.acos(Math.min(1, best)) / w.cellRad;
+    cmdBuild(sid, type) {
+      const pid = UG.STATES[sid].power, e = this.canBuild(sid, type);
+      if (e) return no(e);
+      const cost = this.buildCost(pid, type, 0);
+      if (!this.pay(pid, cost)) return no('noCredits');
+      this.states[sid].b.push({ type, lvl: 0, job: cost.days, total: cost.days, stall: 0 });
+      return ok();
     }
-
-    // ---------- research ----------
-    techState(p, key) {
-      const T = UG.TECHS[key];
-      if (p.tech[key]) return 'done';
-      if (p.research && p.research.key === key) return 'active';
-      if (p.queue.includes(key)) return 'queued';
-      if (T.req && T.req.some(r => !p.tech[r])) return 'locked';
-      return 'open';
+    cmdUpgrade(sid, i) {
+      const pid = UG.STATES[sid].power, b = this.states[sid].b[i];
+      if (!b || b.job) return no('busy');
+      if (b.lvl >= UG.MAX_LEVEL) return no('maxLevel');
+      const cost = this.buildCost(pid, b.type, b.lvl);
+      if (!this.pay(pid, cost)) return no('noCredits');
+      b.job = b.total = cost.days;
+      return ok();
     }
+    cmdDemolish(sid, i) { this.states[sid].b.splice(i, 1); return ok(); }
 
-    cmdResearch(pid, key) {
-      const p = this.players[pid], T = UG.TECHS[key];
-      if (!p || !T) return { ok: false, reason: 'maxed' };
-      const st = this.techState(p, key);
-      if (st === 'done') return { ok: false, reason: 'maxed' };
-      if (st === 'active') return { ok: false, reason: 'busy' };
-      if (st === 'queued') { p.queue = p.queue.filter(k => k !== key); return { ok: true, unqueued: true }; }
-      if (st === 'locked') {
-        // queue the missing prerequisites first, if they are reachable
-        const chain = [];
-        const add = k => {
-          if (p.tech[k] || chain.includes(k) || p.queue.includes(k) || (p.research && p.research.key === k)) return;
-          for (const r of UG.TECHS[k].req || []) add(r);
-          chain.push(k);
-        };
-        add(key);
-        if (p.queue.length + chain.length > UG.MAX_QUEUE + (p.research ? 0 : 1)) return { ok: false, reason: 'queueFull' };
-        p.queue.push(...chain);
-        if (!p.research) this.startNextResearch(p);
-        return { ok: true, queued: true };
-      }
-      if (p.research) {
-        if (p.queue.length >= UG.MAX_QUEUE) return { ok: false, reason: 'queueFull' };
-        p.queue.push(key);
-        return { ok: true, queued: true };
-      }
-      if (p.credits < T.cost) return { ok: false, reason: 'noCredits' };
-      p.credits -= T.cost;
-      p.research = { key, prog: 0, work: T.work };
-      return { ok: true };
+    // ---------- trade deals ----------
+    // give/get: {g: good or 'credits', q: per month}. `from` gives `give` and receives `get`.
+    dealLimit(pid) { return C.DEALS + (UG.POWERS[pid].deals || 0); }
+    dealCount(pid) { return this.deals.filter(d => d.a === pid || d.b === pid).length; }
+    worth(p, x, incoming) {
+      if (x.g === 'credits') return x.q;
+      const f = p.rate[x.g], v = x.q * this.market.price[x.g];
+      if (incoming) return v * (f < -1 ? 1.2 : f > 2 ? 0.75 : 0.95);
+      return v * (f > 2 ? 0.85 : f < -1 ? 1.35 : 1.05);
     }
-
-    startNextResearch(p) {
-      while (!p.research && p.queue.length) {
-        const key = p.queue[0], T = UG.TECHS[key];
-        if (p.tech[key]) { p.queue.shift(); continue; }
-        if (T.req && T.req.some(r => !p.tech[r])) return;
-        if (p.credits < T.cost) return; // wait for the money
-        p.queue.shift();
-        p.credits -= T.cost;
-        p.research = { key, prog: 0, work: T.work };
-      }
+    // How `to` sees the offer: {ok, why, ratio}. ratio 1 = fair.
+    judge(from, to, give, get) {
+      const rel = this.rel[from][to], T = this.powers[to];
+      if (rel < -50) return { ok: false, why: 'cold', ratio: 0 };
+      if (this.dealCount(to) >= this.dealLimit(to)) return { ok: false, why: 'theyFull', ratio: 0 };
+      if (give.g === get.g) return { ok: false, why: 'same', ratio: 0 };
+      if (get.g !== 'credits' && T.rate[get.g] < get.q * 0.4 && T.stock[get.g] < get.q * 3) return { ok: false, why: 'cannot', ratio: 0 };
+      if (get.g === 'credits' && T.net + T.credits / 12 < get.q) return { ok: false, why: 'cannot', ratio: 0 };
+      const ratio = this.worth(T, give, true) * mod(from, 'offer') / Math.max(1, this.worth(T, get, false));
+      const bar = 1 - rel * 0.0015;
+      return { ok: ratio >= bar, why: ratio >= bar ? 'yes' : 'value', ratio: ratio / bar };
     }
-
-    finishResearch(p) {
-      const key = p.research.key;
-      p.tech[key] = 1;
-      p.research = null;
-      this.recount(p.id);
-      if (p.id === 1) this.feed('evResearchDone', { name: UG.t('tech_' + key) }, 'good');
-      this.startNextResearch(p);
+    sign(a, b, give, get, months) {
+      this.deals.push({ id: this.nextId++, a, b, give, get, left: months, months, miss: 0 });
+      this.addRel(a, b, 3);
+      this.addNews('n_deal', { A: 'p:' + a, B: 'p:' + b, X: give.g === 'credits' ? 'credits' : 'g:' + give.g, Y: get.g === 'credits' ? 'credits' : 'g:' + get.g }, a === this.human || b === this.human ? 4 : 2);
     }
-
-    setArmy(pid, v) {
-      const p = this.players[pid];
-      if (p) p.army = UG.clamp(v, C.MIN_ARMY, C.MAX_ARMY);
+    cmdOffer(to, give, get, months) {
+      const me = this.human;
+      if (this.dealCount(me) >= this.dealLimit(me)) return no('full');
+      if (!(give.q > 0) || !(get.q > 0)) return no('amount');
+      const j = this.judge(me, to, give, get);
+      if (!j.ok) return no(j.why);
+      this.sign(me, to, give, get, months);
+      return ok();
     }
-
-    // ---------- economy ----------
-    econ(p, dt) {
-      const T = p.tech, cnt = p.count;
-      const total = p.workers + p.troops + p.field;
-      const cityCap = C.CITY_CAP * (T.smartCities ? 1.5 : 1);
-      const calm = 1 / (1 + p.unrest); // unrest slows growth and income and lowers capacity
-      const cap = p.cap = ((p.capitalId ? C.CAP_BASE : C.CAP_BASE * 0.5) + p.effHab * C.CAP_PER_HAB + cnt.city * cityCap) / (1 + p.unrest * 0.8);
-      let g = C.GROWTH * (T.smartCities ? 1.25 : 1) * total * (1 - total / cap);
-      if (g > 0) g *= calm; else g *= 0.5;
-      if (total < 50 && g < 5) g = 5; // a tiny colony can always regrow
-      p.growth = g;
-      p.workers = Math.max(0, p.workers + g * dt);
-
-      const barr = cnt.barracks * C.BARRACKS_TROOPS * (T.conscription ? 1.5 : 1);
-      const want = Math.min(total * C.MAX_ARMY, p.army * total + barr);
-      const mil = p.troops + p.field;
-      const trainMax = C.TRAIN * total * (1 + 0.25 * cnt.barracks) * (T.conscription ? 1.5 : 1);
-      let tr = 0;
-      if (mil < want) {
-        tr = Math.min(want - mil, trainMax * dt, p.workers);
-        p.workers -= tr; p.troops += tr;
-      } else if (mil > want * 1.02 && p.troops > 0) {
-        const d = Math.min(mil - want, C.DEMOB * total * dt, p.troops);
-        p.troops -= d; p.workers += d; tr = -d;
-      }
-      p.train = dt ? tr / dt : 0;
-      p.armyWant = want;
-
-      const pw = p.power;
-      const inc = (p.workers * C.CREDIT_PER_WORKER * (T.globalTrade ? 1.2 : 1) +
-        cnt.factory * C.FACTORY_INCOME * (T.automation ? 1.4 : 1) * pw +
-        cnt.port * (T.globalTrade ? C.PORT_TRADE : 0) +
-        (p.capitalId ? C.CAPITAL_INCOME : 0)) * calm;
-      p.income = inc;
-      p.credits += inc * dt;
-
-      const sci = p.science = ((p.capitalId ? C.SCI_CAPITAL : 0) + cnt.university * C.SCI_UNI * pw) * (T.satellites ? 1.3 : 1);
-      if (p.research) {
-        p.research.prog += sci * dt;
-        if (p.research.prog >= p.research.work) this.finishResearch(p);
-      }
-
-      // airports build planes while there is room and money
-      if (cnt.airport && p.planes + p.planesOut < p.planeCap) {
-        p.planeProg += cnt.airport * pw * dt / C.PLANE_TIME;
-        if (p.planeProg >= 1) {
-          if (p.credits >= C.PLANE_COST) { p.credits -= C.PLANE_COST; p.planes++; p.planeProg -= 1; }
-          else p.planeProg = 1;
+    cmdAccept(id) {
+      const o = this.offers.find(x => x.id === id);
+      if (!o) return no('gone');
+      if (this.dealCount(this.human) >= this.dealLimit(this.human)) return no('full');
+      this.offers = this.offers.filter(x => x !== o);
+      this.sign(o.a, o.b, o.give, o.get, o.months);
+      return ok();
+    }
+    cmdRefuse(id) { this.offers = this.offers.filter(x => x.id !== id); }
+    cmdCancelDeal(id) {
+      const d = this.deals.find(x => x.id === id);
+      if (d) this.breakDeal(d, this.human);
+    }
+    breakDeal(d, who) {
+      this.deals = this.deals.filter(x => x !== d);
+      const other = d.a === who ? d.b : d.a;
+      this.addRel(who, other, -16);
+      this.addNews('n_dealBreak', { A: 'p:' + who, B: 'p:' + other }, 5, who === this.human || other === this.human);
+    }
+    runDeals() {
+      for (const d of this.deals.slice()) {
+        const A = this.powers[d.a], Bp = this.powers[d.b];
+        const has = (p, x) => x.g === 'credits' ? p.credits >= x.q : p.stock[x.g] >= x.q - 0.01;
+        const lateA = !has(A, d.give), lateB = !has(Bp, d.get);
+        if (lateA || lateB) {
+          const who = lateA ? d.a : d.b, other = lateA ? d.b : d.a;
+          d.miss++;
+          this.addRel(who, other, -5);
+          if (d.miss >= 2) { this.breakDeal(d, who); continue; }
+          if (who === this.human || other === this.human) this.emit('toast', { key: who === this.human ? 'dealLateMe' : 'dealLateThem', p: { P: 'p:' + other }, bad: true });
+        } else {
+          const move = (from, to, x) => {
+            if (x.g === 'credits') { from.credits -= x.q; to.credits += x.q; } else { from.stock[x.g] -= x.q; to.stock[x.g] += x.q; }
+            this.volume += x.g === 'credits' ? x.q : x.q * this.market.price[x.g];
+          };
+          move(A, Bp, d.give); move(Bp, A, d.get);
+          d.miss = 0;
+          this.addRel(d.a, d.b, 1);
         }
-      } else p.planeProg = 0;
+        if (--d.left <= 0) {
+          this.deals = this.deals.filter(x => x !== d);
+          this.addRel(d.a, d.b, 4);
+          if (d.a === this.human || d.b === this.human) this.emit('toast', { key: 'dealDone', p: { P: 'p:' + (d.a === this.human ? d.b : d.a) } });
+        }
+      }
+    }
+    // what a good's deals bring to or take from the player each month
+    dealFlow(pid, g) {
+      let t = 0;
+      for (const d of this.deals) {
+        if (d.a === pid) { if (d.give.g === g) t -= d.give.q; if (d.get.g === g) t += d.get.q; }
+        if (d.b === pid) { if (d.give.g === g) t += d.give.q; if (d.get.g === g) t -= d.get.q; }
+      }
+      return t;
+    }
+    addRel(a, b, v) {
+      if (v > 0) v *= Math.max(mod(a, 'relGain'), mod(b, 'relGain'));
+      this.rel[a][b] = this.rel[b][a] = UG.clamp(this.rel[a][b] + v, -100, 100);
     }
 
-    totalPop(p) { return p.workers + p.troops + p.field; }
-
-    // ---------- main loop ----------
-    tick() {
-      if (this.phase === 'spawn') return;
-      const dt = DT;
-      this.time += dt;
-      this.tickN++;
-      if (this.protectionLeft > 0) {
-        this.protectionLeft -= dt;
-        if (this.protectionLeft <= 0) { this.protectionLeft = 0; this.feed('evProtectionEnd', null, 'warn'); }
+    // ---------- mood, crisis, defeat ----------
+    debtLimit(p) { return 600 + 2 * Math.max(0, p.inc.tax || 0); }
+    happyParts(p) {
+      const m = UG.POWERS[p.id].mods;
+      return { base: C.HAPPY + (m.happy || 0), tax: C.TAX_HAPPY[p.tax], city: Math.min(14, (p.cityLvls || 0) * 2),
+        short: -45 * p.short * (m.shortAnger || 1), debt: p.credits < 0 ? -8 : 0, events: p.mood.reduce((s, x) => s + x.v * x.left / x.total, 0) };
+    }
+    monthMood(p) {
+      const h = this.happyParts(p);
+      let t = 0; for (const k in h) t += h[k];
+      p.happy = UG.clamp(p.happy + (UG.clamp(t, 0, 100) - p.happy) * 0.25, 0, 100);
+      for (const x of p.mood) x.left--;
+      p.mood = p.mood.filter(x => x.left > 0);
+      if (p.boost > 0) p.boost--;
+      const broke = p.credits < -this.debtLimit(p) * C.BROKE;
+      const bad = p.happy < C.CRISIS_HAPPY || broke;
+      const max = C.CRISIS_MONTHS + (UG.POWERS[p.id].patience || 0);
+      if (bad) {
+        if (!p.crisis) this.addNews('n_crisis', { P: 'p:' + p.id }, 6, true);
+        p.crisis++;
+        if (p.crisis > max) {
+          if (p.human) { this.phase = 'over'; this.emit('over', { why: broke ? 'debt' : 'mood' }); }
+          else { // a rival gets a new government and starts over, weaker
+            this.addNews('n_fall', { P: 'p:' + p.id }, 8, true);
+            p.happy = 50; p.mood = []; p.credits = Math.max(900, p.credits); p.crisis = 0; p.fails++;
+            for (let q = 1; q < 8; q++) if (q !== p.id) this.rel[p.id][q] = this.rel[q][p.id] = this.rel[p.id][q] * 0.5;
+          }
+        } else if (p.human) this.emit('toast', { key: 'crisisLeft', p: { n: max - p.crisis + 1 }, bad: true });
+      } else if (p.crisis) {
+        p.crisis = 0;
+        if (p.human) this.emit('toast', { key: 'crisisOver' });
       }
-      const P = this.players;
-      for (let id = 1; id < P.length; id++) { P[id].field = 0; P[id].planesOut = 0; }
-      for (const a of this.attacks) P[a.attacker].field += a.troops;
-      for (const b of this.boats) P[b.owner].field += b.troops;
-      for (const m of this.missions) { P[m.owner].planesOut += m.planes; P[m.owner].field += m.troops || 0; }
+    }
 
-      for (let id = 1; id < P.length; id++) if (P[id].alive) this.econ(P[id], dt);
+    // ---------- crises ----------
+    rollEvent(pid) {
+      const p = this.powers[pid], rng = this.rng, keys = Object.keys(UG.EVENTS);
+      for (let t = 0; t < 8; t++) {
+        const key = rng.pick(keys), E = UG.EVENTS[key];
+        if (E.mood && p.happy > 42) continue;
+        if (p.lastKey === key) continue;
+        const e = { key, pid };
+        if (E.state) {
+          const list = [];
+          for (const s of this.statesOf(pid)) {
+            if (E.state === 'any') list.push([s]);
+            for (const b of this.states[s].b) if (E.state === 'mine' && B[b.type].dep && b.lvl && !b.stall) list.push([s]);
+            if (E.state === 'dep') for (const g of UG.RAW) if (UG.STATES[s].rich[g] && this.states[s].left[g] < 0.8) list.push([s, g]);
+          }
+          if (!list.length) continue;
+          const pick = rng.pick(list);
+          e.S = pick[0]; e.G = pick[1];
+        }
+        if (E.power) {
+          const list = [];
+          for (let q = 1; q < 8; q++) if (q !== pid && (key === 'border' ? this.rel[pid][q] < 20 : this.rel[pid][q] > -30)) list.push(q);
+          if (!list.length) continue;
+          e.P = rng.pick(list);
+        }
+        p.lastKey = key;
+        return e;
+      }
+      return null;
+    }
+    canChoose(e, i) {
+      const fx = UG.EVENTS[e.key].opts[i].fx, p = this.powers[e.pid];
+      if (fx.credits < 0 && p.credits < -fx.credits) return false;
+      for (const g of GK) if (fx[g] < 0 && p.stock[g] < -fx[g] && g !== 'rare') return false;
+      return true;
+    }
+    choose(e, i) {
+      const fx = UG.EVENTS[e.key].opts[i].fx, p = this.powers[e.pid];
+      for (const k in fx) {
+        const v = fx[k];
+        if (k === 'credits') p.credits += v;
+        else if (GK.includes(k)) p.stock[k] = Math.max(0, p.stock[k] + v);
+        else if (k === 'happy') { p.mood.push({ v, left: 12, total: 12 }); p.happy = UG.clamp(p.happy + v * 0.5, 0, 100); }
+        else if (k === 'relP') this.addRel(e.pid, e.P, v);
+        else if (k === 'relAll') { for (let q = 1; q < 8; q++) if (q !== e.pid) this.addRel(e.pid, q, v); }
+        else if (k === 'stall') { const b = this.states[e.S].b.filter(x => x.lvl && (e.key !== 'strike' || B[x.type].dep))[0]; if (b) b.stall = v * 30; }
+        else if (k === 'deposit') this.states[e.S].left[e.G] = Math.min(1, this.states[e.S].left[e.G] + v);
+        else if (k === 'boost') p.boost = v;
+      }
+      if (e.pid === this.human) this.events.shift();
+    }
 
-      for (const s of this.structs.values()) {
-        if (s.cd > 0) s.cd -= dt;
-        if (!s.built) {
-          s.prog += dt / UG.STRUCTS[s.type].time;
-          if (s.prog >= 1) {
-            s.prog = 1; s.built = true;
-            this.recount(s.owner);
-            if (s.owner === 1) this.feed('evBuilt', { name: UG.t('s_' + s.type) }, 'good');
+    // ---------- news ----------
+    addNews(key, p, w, now) {
+      // the last day of a month still belongs to that month
+      const n = { m: Math.max(0, Math.floor((this.day - 1) / 30)), d: this.day, key, p: p || {}, w, now: !!now };
+      this.news.push(n);
+      if (this.news.length > 160) this.news.splice(0, this.news.length - 160);
+      if (now) this.emit('breaking', n);
+    }
+    printPaper() {
+      const m = this.month - 1;
+      const M = this.market;
+      for (const g of GK) {
+        const h = M.hist[g], a = h[h.length - 1], b = M.price[g];
+        if (Math.abs(b / a - 1) > 0.1) this.news.push({ m, d: this.day, key: b > a ? 'n_up' : 'n_down', p: { G: 'g:' + g, n: Math.round(Math.abs(b / a - 1) * 100) }, w: Math.abs(b / a - 1) > 0.2 ? 5 : 3 });
+        h.push(b); if (h.length > 37) h.shift();
+      }
+      const fact = ['n_sp1', 'n_sp2', 'n_sp3', 'n_sp4', 'n_sp5', 'n_sp6'][Math.floor(m / 5)];
+      if (m % 5 === 2 && fact) this.news.push({ m, d: this.day, key: fact, p: {}, w: 4 });
+      const list = this.news.filter(n => n.m === m).sort((x, y) => y.w - x.w);
+      const top = [], kinds = {};
+      for (const n of list) { if ((kinds[n.key] = (kinds[n.key] || 0) + 1) > 2) continue; top.push(n); if (top.length >= 4) break; }
+      // quiet month: fill the page with a look at the markets and the ranking
+      if (top.length < 3) {
+        let g0 = null, big = 0;
+        for (const g of GK) { const h = M.hist[g], c = h.length > 1 ? h[h.length - 1] / h[h.length - 2] - 1 : 0; if (Math.abs(c) > Math.abs(big) && Math.abs(c) <= 0.1) { big = c; g0 = g; } }
+        if (g0 && Math.abs(big) > 0.015) top.push({ m, d: this.day, key: big > 0 ? 'n_upS' : 'n_downS', p: { G: 'g:' + g0, n: Math.round(Math.abs(big) * 100) }, w: 1 });
+        if (top.length < 3 && this.leader) top.push({ m, d: this.day, key: 'n_top', p: { P: 'p:' + this.leader }, w: 1 });
+      }
+      this.paper = { m, list: top };
+      if (top.length) this.emit('paper', this.paper);
+    }
+
+    // ---------- time ----------
+    scoreOf(p) {
+      let v = (p.inc.tax || 0) + (p.inc.city || 0), st = 0;
+      for (const g of GK) { v += p.rate[g] * G[g].base + (g === 'energy' ? this.need(p.id) * G.energy.base : 0); st += p.stock[g] * G[g].base; }
+      return Math.max(1, Math.round(v + Math.max(0, p.credits) * 0.03 + st * 0.03));
+    }
+    ranking() { return this.powers.slice(1).sort((a, b) => b.score - a.score); }
+
+    tick() {
+      if (this.phase !== 'play') return;
+      this.day++;
+      for (let i = 1; i < 8; i++) {
+        const p = this.powers[i];
+        this.produce(p, D);
+        this.autoTrade(p);
+        for (const s of this.statesOf(i)) for (const b of this.states[s].b) {
+          if (b.stall > 0) b.stall--;
+          if (b.job > 0 && --b.job === 0) {
+            b.lvl++;
+            if (p.human) this.emit('toast', { key: 'built', p: { B: 'b:' + b.type, S: 's:' + s, n: b.lvl } });
+            else if (b.lvl >= 3) this.addNews('n_build', { P: 'p:' + i, S: 's:' + s, B: 'b:' + b.type }, 2 + b.lvl / 2);
           }
         }
       }
-
-      for (const a of this.attacks) if (!a.done) this.stepAttack(a);
-      this.attacks = this.attacks.filter(a => !a.done);
-      this.stepBoats();
-      this.stepMissiles(dt);
-      this.stepAir(dt);
-
-      if (this.tickN % 10 === 0) this.perSecond();
-
-      for (let id = 2; id < P.length; id++) {
-        const p = P[id];
-        if (p.alive && p.ai && this.time >= p.ai.next) UG.AI.think(this, p);
-      }
+      this.stepMarket();
+      if (this.day % 30 === 0) { this.monthEnd(); if (this.phase === 'play') this.emit('month'); }
     }
 
-    perSecond() {
-      if (this.phase === 'play' && this.protectionLeft <= 0 && this.tickN % 300 === 0) this.checkRebellions();
-      const w = this.w, N = w.N, own = this.owner, nb = w.nb, land = w.land, comp = w.comp;
-      const P = this.players, n = P.length, nC = w.compSize.length;
-      const adj = new Int32Array(n * n), adjN = new Int32Array(n), coastN = new Int32Array(n);
-      const sx = new Float64Array(n), sy = new Float64Array(n), sz = new Float64Array(n);
-      const habC = new Float32Array(n * nC), cellsC = new Int32Array(n * nC);
-      for (let i = 0; i < N; i++) {
-        const o = own[i];
-        if (!o) continue;
-        sx[o] += w.vx[i]; sy[o] += w.vy[i]; sz[o] += w.vz[i];
-        const ci = o * nC + comp[i];
-        habC[ci] += w.habit[i] * w.area[i]; cellsC[ci]++;
-        const b = i * 4;
-        for (let k = 0; k < 4; k++) {
-          const j = nb[b + k];
-          if (j < 0) continue;
-          const q = own[j];
-          if (q === o) continue;
-          if (q === 0) { if (land[j]) adjN[o]++; else coastN[o]++; }
-          else if (k === 1 || k === 2) { adj[o * n + q]++; adj[q * n + o]++; }
-        }
+    monthEnd() {
+      const rng = this.rng;
+      this.runDeals();
+      this.lastVolume = this.volume; this.volume = 0;
+      for (let i = 1; i < 8; i++) {
+        const p = this.powers[i];
+        p.inc.trade = p.tradeM || 0; p.tradeM = 0;
+        this.monthMood(p);
+        if (this.phase !== 'play') return;
+        p.score = this.scoreOf(p);
       }
-      this.adj = adj; this.adjN = adjN; this.coastN = coastN;
-
-      const total = w.totalLandArea;
-      for (let id = 1; id < n; id++) {
-        const p = P[id];
-        const L = Math.hypot(sx[id], sy[id], sz[id]);
-        if (L > 0) { p.cx = sx[id] / L; p.cy = sy[id] / L; p.cz = sz[id] / L; }
-        // land on other land masses counts less unless a port or airport links it home
-        const far = p.tech.supplyNet ? 0.75 : 0.5;
-        const homePort = p.portComps.has(p.homeComp), homeAir = p.airComps.has(p.homeComp);
-        let eff = 0;
-        const comps = [];
-        for (let c = 0; c < nC; c++) {
-          const cells = cellsC[id * nC + c];
-          if (!cells) continue;
-          const hab = habC[id * nC + c];
-          let link = 'none';
-          if (c === p.homeComp) link = 'home';
-          else if (homePort && p.portComps.has(c)) link = 'sea';
-          else if (homeAir && p.airComps.has(c)) link = 'air';
-          eff += link === 'none' ? hab * far : hab;
-          comps.push({ comp: c, cells, link });
-        }
-        p.effHab = eff;
-        p.comps = comps;
-        p.unrest = C.UNREST_K * Math.max(0, p.area / total - C.UNREST_FREE);
-        if (id === 1 && p.alive && this.phase === 'play') this.adviseHuman(p);
+      if (this.human) {
+        const p = this.me(), out = GK.filter(g => p.use[g] > 0.5 && p.stock[g] < 1);
+        if (out.length) this.emit('toast', { key: 'lack', p: { G: 'g:' + out[0] }, bad: true });
       }
-      const best = new Float64Array(n).fill(-2), bestCell = new Int32Array(n).fill(-1);
-      for (let i = 0; i < N; i++) {
-        const o = own[i];
-        if (!o) continue;
-        const p = P[o];
-        const d = w.vx[i] * p.cx + w.vy[i] * p.cy + w.vz[i] * p.cz;
-        if (d > best[o]) { best[o] = d; bestCell[o] = i; }
+      for (const [a, b, v] of UG.START_REL) this.addRel(a, b, UG.clamp((v - this.rel[a][b]) * 0.02, -0.5, 0.5));
+      const top = this.ranking()[0].id;
+      if (this.leader && top !== this.leader) this.addNews('n_lead', { P: 'p:' + top }, 7, true);
+      this.leader = top;
+      this.offers = this.offers.filter(o => --o.ttl > 0);
+      for (let i = 1; i < 8; i++) if (!this.powers[i].human) UG.rivalMonth(this, this.powers[i]);
+      if (this.human && !this.events.length && this.month - this.lastEvent >= 2 && rng.next() < 0.45) {
+        const e = this.rollEvent(this.human);
+        if (e) { this.lastEvent = this.month; this.events.push(e); this.emit('event', e); }
       }
-      for (let id = 1; id < n; id++) {
-        const p = P[id];
-        p.labelCell = bestCell[id];
-        if (p.area > p.maxArea) p.maxArea = p.area;
-        if (p.alive && p.spawned && p.cells <= 0) this.eliminate(p);
-        if (p.alive && !p.research && p.queue.length) this.startNextResearch(p);
-      }
-
-      for (let k = this.scorchList.length - 1; k >= 0; k--) {
-        const c = this.scorchList[k];
-        const v = Math.max(0, this.scorch[c] - 8);
-        this.scorch[c] = v;
-        this.markDirty(c);
-        if (!v) { this.scorchList[k] = this.scorchList[this.scorchList.length - 1]; this.scorchList.pop(); }
-      }
-      if (this.bombed.length) this.bombed = this.bombed.filter(z => z.until > this.time);
-      this.checkVictory();
-    }
-
-    // One-time hints for the player when something needs attention.
-    adviseHuman(p) {
-      const once = (key, kind, params) => {
-        if (p.warned[key] && this.time - p.warned[key] < 120) return;
-        p.warned[key] = this.time;
-        this.feed(key, params, kind);
-      };
-      if (p.power < 1 && p.energyUse > 0) once('evLowPower', 'warn');
-      if (p.comps.some(c => c.link === 'none' && c.cells >= 8)) once('evCutOff', 'warn');
-      if (p.unrest > 0.15) once('evUnrest', 'warn');
-    }
-
-    // Big empires crack: a far-away region may declare independence as a new rival.
-    checkRebellions() {
-      const total = this.w.totalLandArea;
-      const diff = this.settings.difficulty;
-      for (let id = 1; id < this.players.length; id++) {
-        const p = this.players[id];
-        if (!p.alive) continue;
-        let thr = C.REBEL_SHARE;
-        if (id === 1) thr = diff === 'easy' ? 0.3 : diff === 'normal' ? 0.22 : 0.18;
-        const share = p.area / total;
-        if (share > thr && this.rng.next() < Math.min(0.6, (share - thr) * 2)) this.rebel(p);
-      }
-    }
-
-    rebel(p) {
-      if (this.players.length >= C.MAX_PLAYERS) return;
-      const w = this.w, own = this.owner, rng = this.rng;
-      let seed = -1, best = -1, found = 0;
-      for (let t = 0; t < 20000 && found < 80; t++) {
-        const c = rng.int(w.N);
-        if (own[c] !== p.id) continue;
-        found++;
-        const d = this.supplyDist(p, c);
-        if (d > best) { best = d; seed = c; }
-      }
-      if (seed < 0 || best < 10) return;
-      const cap = this.structs.get(p.capitalId);
-      const want = UG.clamp(Math.round(p.cells * 0.08), 60, 2500);
-      const g = w.newGen(), st = w.stamp, q = w.queue, nb = w.nb;
-      let h = 0, t = 0;
-      q[t++] = seed; st[seed] = g;
-      while (h < t && t < want) {
-        const c = q[h++];
-        const b = c * 4;
-        for (let d = 0; d < 4 && t < want; d++) {
-          const j = nb[b + d];
-          if (j < 0 || st[j] === g || own[j] !== p.id || (cap && j === cap.cell)) continue;
-          st[j] = g; q[t++] = j;
-        }
-      }
-      const region = Array.from(q.subarray(0, t));
-      if (region.length < 20) return;
-      const usedColors = new Set(this.players.slice(1).filter(x => x.alive).map(x => x.color));
-      const free = UG.PLAYER_COLORS.filter(c => !usedColors.has(c) && UG.colorDist(c, this.players[1].color) > 110);
-      const color = free.length ? rng.pick(free) : rng.pick(UG.PLAYER_COLORS);
-      const id = this.players.length;
-      const r = UG.newPlayer(id, { isBot: true, color, nameParts: this.freshName(), persona: rng.pick(UG.PERSONAS), rebelOf: p.id });
-      this.players.push(r);
-      UG.AI.init(this, r);
-      let area = 0, hab = 0;
-      for (const c of region) { area += w.area[c]; hab += w.habit[c] * w.area[c]; }
-      const dens = p.troops / Math.max(1, p.area);
-      const take = Math.min(p.troops * 0.5, dens * area * 2);
-      p.troops -= take;
-      for (const c of region) this.setOwner(c, id);
-      r.spawned = true; r.alive = true;
-      r.troops = take + 800;
-      r.workers = Math.max(2000, hab * C.CAP_PER_HAB * 0.6);
-      r.credits = 15000;
-      if (!r.capitalId) {
-        let capCell = -1;
-        for (const c of region) if (this.structAt[c] < 0) { capCell = c; break; }
-        if (capCell >= 0) this.addStruct(id, 'capital', capCell, true);
-      }
-      r.lastAttackedBy[p.id] = this.time;
-      p.lastAttackedBy[id] = this.time;
-      if (p.id === 1) this.feed('evRebelYou', { rebel: UG.playerName(r) }, 'bad');
-      else this.feed('evRebel', { name: UG.playerName(p), rebel: UG.playerName(r) }, 'info');
-    }
-
-    eliminate(p) {
-      p.alive = false;
-      p.eliminatedAt = this.time;
-      for (const a of this.attacks) {
-        if (a.attacker === p.id) { a.done = true; a.troops = 0; }
-        else if (a.target === p.id && !a.done) this.endAttack(a);
-      }
-      this.attacks = this.attacks.filter(a => !a.done);
-      this.boats = this.boats.filter(b => b.owner !== p.id);
-      this.missions = this.missions.filter(m => m.owner !== p.id);
-      for (const s of Array.from(this.structs.values())) if (s.owner === p.id) this.removeStruct(s);
-      p.troops = p.workers = 0;
-      p.planes = 0;
-      p.research = null; p.queue = [];
-      if (p.id === 1) this.feed('evYouEliminated', null, 'bad');
-      else this.feed('evEliminated', { name: UG.playerName(p) }, 'info');
-    }
-
-    checkVictory() {
-      if (this.phase !== 'play') return;
-      const human = this.players[1];
-      if (!human.alive) { this.end(false, 'eliminated'); return; }
-      const mode = this.settings.victory;
-      if (mode === 'domination') {
-        const total = this.w.totalLandArea;
-        for (let id = 1; id < this.players.length; id++) {
-          const p = this.players[id];
-          if (p.alive && p.area / total >= 0.8) { this.end(id === 1, id === 1 ? 'domination' : 'botDomination', p); return; }
-        }
-      } else if (mode === 'eliminate') {
-        let bots = 0;
-        for (let id = 2; id < this.players.length; id++) if (this.players[id].alive) bots++;
-        if (bots === 0) this.end(true, 'eliminate');
-      }
-    }
-
-    end(won, why, who) {
-      this.phase = 'ended';
-      this.won = won;
-      this.emit('end', { won, why, who });
+      this.printPaper();
     }
   }
   UG.Sim = Sim;
+
+  // ---------- rivals: same rules, they decide once a month ----------
+  UG.rivalMonth = function (sim, p) {
+    const rng = sim.rng, pid = p.id, price = sim.market.price;
+    if (p.happy < 36 || p.crisis) p.tax = 0;
+    else if (p.happy > 62 || (p.credits < 0 && p.happy > 42)) p.tax = 2;
+    else p.tax = 1;
+    for (const g of GK) p.auto[g].keep = Math.max(G[g].raw ? 25 : 12, p.use[g] * 1.6);
+
+    // crises hit rivals too
+    if (rng.next() < 0.16) {
+      const e = sim.rollEvent(pid);
+      if (e) {
+        const n = UG.EVENTS[e.key].opts.length;
+        let i = rng.int(n);
+        if (!sim.canChoose(e, i)) i = n - 1;
+        if (sim.canChoose(e, i)) {
+          sim.choose(e, i);
+          if (['strike', 'quake', 'find', 'protest'].includes(e.key)) sim.addNews('n_' + e.key, { P: 'p:' + pid, S: e.S ? 's:' + e.S : '', G: e.G ? 'g:' + e.G : '' }, e.key === 'quake' ? 5 : 3);
+        }
+      }
+    }
+
+    // build whatever pays back fastest at today's prices
+    let jobs = 0;
+    for (const s of sim.statesOf(pid)) for (const b of sim.states[s].b) if (b.job) jobs++;
+    if (jobs < (p.credits > 4000 ? 4 : 2) && p.credits > 350) {
+      let best = null, bs = 0;
+      const val = o => { let v = o.credits; for (const g in o.make) v += o.make[g] * price[g] * 0.92; for (const g in o.use) v -= o.use[g] * price[g] * 1.05; return v; };
+      const look = (s, type, lvl, i) => {
+        const cost = sim.buildCost(pid, type, lvl);
+        if (p.credits < cost.total + 120) return;
+        const gain = val(sim.output(s, { type, lvl: 1 }, 1)) - C.UPKEEP * mod(pid, 'upkeep') + (type === 'city' && p.happy < 48 ? 45 : 0);
+        let sc = gain / cost.total * (0.75 + 0.5 * rng.next());
+        for (const g in B[type].make) if (p.rate[g] < -2) sc *= 1.25;
+        if (sc > bs) { bs = sc; best = [s, type, i]; }
+      };
+      for (const s of sim.statesOf(pid)) {
+        for (const t of UG.BUILD_KEYS) if (!sim.canBuild(s, t)) look(s, t, 0, -1);
+        sim.states[s].b.forEach((b, i) => { if (!b.job && b.lvl && b.lvl < UG.MAX_LEVEL) look(s, b.type, b.lvl, i); });
+      }
+      if (best && bs > 0.04) { if (best[2] < 0) sim.cmdBuild(best[0], best[1]); else sim.cmdUpgrade(best[0], best[2]); }
+    }
+
+    // look for a trade partner
+    if (rng.next() < 0.42 && sim.dealCount(pid) < sim.dealLimit(pid)) {
+      const q = 1 + rng.int(7);
+      if (q === pid || sim.rel[pid][q] < -35) return;
+      const Q = sim.powers[q];
+      const want = GK.filter(g => p.rate[g] < -2 && Q.rate[g] > 2), have = GK.filter(g => p.rate[g] > 3);
+      if (!want.length) return;
+      const g = rng.pick(want), n = Math.max(2, Math.round(Math.min(-p.rate[g], Q.rate[g]) * 0.6));
+      const swap = have.length && rng.next() < 0.5 ? rng.pick(have) : 'credits';
+      const value = n * price[g] * (1.04 + 0.1 * rng.next());
+      const give = { g: swap, q: swap === 'credits' ? Math.round(value / 5) * 5 : Math.max(1, Math.round(value / price[swap])) };
+      if (swap !== 'credits' && give.q > p.rate[swap] * 0.9) return;
+      const get = { g, q: n }, months = 6 + 6 * rng.int(3);
+      if (!(give.q > 0)) return;
+      if (Q.human) {
+        if (sim.offers.length < 4 && !sim.offers.some(o => o.a === pid)) { sim.offers.push({ id: sim.nextId++, a: pid, b: q, give, get, months, ttl: 3 }); sim.emit('toast', { key: 'newOffer', p: { P: 'p:' + pid } }); }
+      } else if (sim.judge(pid, q, give, get).ok) sim.sign(pid, q, give, get, months);
+    }
+  };
 })(window.UG);

@@ -1,395 +1,145 @@
 'use strict';
-// Game controller: owns the loop, input and the link between UI, simulation and renderer.
+// Game controller: the loop, input, saving.
 (function (UG) {
-  const WORLD_SEED = 1337;
-  const AUTOSAVE_SEC = 60;
-  const UI = () => UG.UI;
-  const ACTION_MODES = { missile: 1, bomb: 1, para: 1 };
-
+  const KEY = 'uzaygenci.save.v3', DAY_SEC = 2; // one day lasts two seconds, so a month takes a minute at 1x
+  const UI = UG.UI;
   const G = UG.Game = {
-    world: null, renderer: null, sim: null,
-    speed: 1, lastSpeed: 1, ratioIdx: 2, sendAbs: null, mode: null,
-    acc: 0, last: 0, uiT: 0, autosaveT: 0,
-    drag: null, mouse: { x: -1, y: -1 }, keys: new Set(),
-    inGame: false, pausedMenu: false, endShown: false,
+    world: null, renderer: null, sim: null, speed: 1, last: 0, lastSpeed: 1, acc: 0, uiT: 0, menuOpen: false,
+    drag: null, mouse: { x: -1, y: -1, map: false }, keys: new Set(),
 
     init() {
-      this.world = new UG.World(WORLD_SEED);
+      this.world = new UG.World(1337);
+      UG.buildRegions(this.world);
       this.renderer = new UG.Renderer(document.getElementById('game'), this.world);
-      const clouds = UG.store.get('uzaygenci.clouds');
-      if (clouds === '0') this.renderer.clouds = false;
-      UI().init(this);
-      this.bindInput();
-      window.addEventListener('resize', () => this.renderer.resize());
+      if (UG.store.get('uzaygenci.clouds') === '0') this.renderer.clouds = false;
+      UI.init(this);
+      this.bind();
+      UI.show('scr-main');
+      addEventListener('resize', () => this.renderer.resize());
       requestAnimationFrame(ts => { this.last = ts; this.loop(ts); });
     },
 
-    // ---------- game lifecycle ----------
-    attachSim(sim) {
-      this.sim = sim;
+    // ---------- lifecycle ----------
+    attach(sim, speed) {
+      this.sim = sim; this.acc = 0; this.menuOpen = false;
+      this.speed = speed; this.lastSpeed = 1;
       sim.on((type, d) => {
-        if (type === 'feed') UI().feed(d.key, d.params, d.kind);
-        else if (type === 'end') this.onEnd(d);
+        if (type === 'toast') UI.toast(UG.t(d.key, d.p), d.bad);
+        else if (type === 'breaking') UI.showBreaking(d);
+        else if (type === 'paper') UI.showPaper(d);
+        else if (type === 'event') UI.drawEvent();
+        else if (type === 'month') this.save();
+        else if (type === 'over') { UG.store.del(KEY); UI.showOver(d); }
       });
-      this.renderer.setSim(sim);
-      this.renderer.autoRotate = false;
-      this.mode = null;
-      this.sendAbs = null;
-      this.acc = 0;
-      this.autosaveT = 0;
-      this.endShown = sim.phase === 'ended';
-      this.inGame = true;
-      this.pausedMenu = false;
-      UI().enterGame();
+      const R = this.renderer;
+      R.setSim(sim); R.autoRotate = false; R.focusPower = 0; R.selState = 0;
+      R.centerOn(UG.STATES[UG.CAPITAL[sim.human]].cell, 1.5);
+      UI.enter();
     },
-
-    newGame(settings) {
-      const sim = new UG.Sim(this.world, settings);
-      sim.setupNew();
-      this.speed = 1;
-      this.attachSim(sim);
-      this.renderer.zoom = 1;
-      this.renderer.lat0 = 25 * Math.PI / 180;
+    newGame(power) {
+      const sim = new UG.Sim({ seed: (Math.random() * 2147483647) | 0, power });
+      this.attach(sim, 1);
+      UI.showBreaking(sim.news[0]);
     },
-
-    continueLocal() {
-      try {
-        const sim = UG.Save.readLocal(this.world);
-        if (!sim) { UI().toast(UG.t('noSave')); return; }
-        this.loaded(sim);
-      } catch (e) {
-        console.error(e);
-        UI().toast(UG.t(e && e.message === 'old save' ? 'evOldSave' : 'evLoadFailed'));
-      }
-    },
-
-    importFile(file) {
-      UG.Save.readFile(file, this.world, (err, sim) => {
-        if (err) { console.error(err); UI().toast(UG.t(err.message === 'old save' ? 'evOldSave' : 'evLoadFailed')); return; }
-        this.loaded(sim);
-      });
-    },
-
-    loaded(sim) {
-      this.speed = 0;
-      this.lastSpeed = 1;
-      this.attachSim(sim);
-      const me = sim.players[1];
-      const cap = sim.structs.get(me.capitalId);
-      this.renderer.centerOn(cap ? cap.cell : me.labelCell, 1.4);
-      UI().feed('evLoaded', null, 'good');
-    },
-
-    saveLocal() {
-      if (!this.sim) return;
-      if (UG.Save.writeLocal(this.sim)) UI().feed('evSaved', null, 'good');
-    },
-    exportFile() { if (this.sim) UG.Save.exportFile(this.sim); },
-
     toMenu() {
-      if (this.sim && this.sim.phase === 'play') UG.Save.writeLocal(this.sim);
-      this.sim = null;
-      this.inGame = false;
-      this.pausedMenu = false;
-      this.mode = null;
-      this.renderer.setSim(null);
-      this.renderer.autoRotate = true;
-      this.renderer.zoom = 1;
-      this.renderer.preview = null;
-      this.renderer.hoverOwner = 0;
-      UI().leaveGame();
-      UI().show('scr-main');
+      if (this.sim && this.sim.phase === 'play') this.save();
+      this.sim = null; this.menuOpen = false;
+      const R = this.renderer;
+      R.setSim(null); R.autoRotate = true; R.focusPower = 0; R.selState = 0; R.hoverState = 0; R.zoom = 1; R.projDirty = true;
+      UI.show('scr-main'); UI.relabel();
     },
+    pauseMenu(on) { if (!this.sim || this.sim.phase !== 'play') return; this.menuOpen = on; UI.show(on ? 'scr-pause' : null); },
+    setSpeed(s) { if (s === 0 && this.speed) this.lastSpeed = this.speed; this.speed = s; },
 
-    openPause() {
-      if (!this.inGame) return;
-      this.pausedMenu = true;
-      this.hoverDirty = true;
-      UI().refreshPause();
-      UI().show('scr-pause');
+    // ---------- saving ----------
+    hasSave() { return !!UG.store.get(KEY); },
+    pack() { return JSON.stringify({ game: 'uzaygenci', v: 3, at: Date.now(), sim: this.sim.toSave() }); },
+    save() { return !!this.sim && UG.store.set(KEY, this.pack()); },
+    unpack(text) {
+      let o;
+      try { o = JSON.parse(text); } catch (e) { o = null; }
+      if (!o || o.game !== 'uzaygenci') { UI.toast(UG.t('loadBad'), true); return; }
+      if (o.v !== 3) { UI.toast(UG.t('loadOld'), true); return; }
+      this.attach(new UG.Sim({ save: o.sim }), 0);
     },
-    closePause() {
-      this.pausedMenu = false;
-      UI().hideScreens();
+    load() { const s = UG.store.get(KEY); if (s) this.unpack(s); },
+    exportFile() {
+      const a = document.createElement('a'), d = this.sim;
+      a.href = URL.createObjectURL(new Blob([this.pack()], { type: 'application/json' }));
+      a.download = `uzay-genci-${2030 + Math.floor(d.month / 12)}-${String(d.month % 12 + 1).padStart(2, '0')}.json`;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     },
-
-    onEnd(d) {
-      if (this.endShown) return;
-      this.endShown = true;
-      UG.store.del(UG.Save.KEY);
-      this.endData = d;
-      setTimeout(() => { UI().showEnd(d); this.mouseOnMap = false; this.hoverDirty = true; }, 600);
-    },
-    continueAfterEnd() {
-      UI().hideScreens();
-      if (this.speed === 0) this.speed = 1;
-    },
-
-    // ---------- amounts ----------
-    setRatio(i) { this.ratioIdx = UG.clamp(i, 0, UG.RATIOS.length - 1); this.sendAbs = null; document.getElementById('b-amount').value = ''; UI().update(); },
-    setAbs(n) { this.sendAbs = n != null && n > 0 ? n : null; UI().update(); },
-    // troops that a left click (or the info panel by default) sends
-    sendAmount() {
-      const me = this.sim && this.sim.players[1];
-      if (!me) return 0;
-      if (this.sendAbs != null) return Math.min(this.sendAbs, Math.floor(me.troops));
-      return Math.floor(me.troops * UG.RATIOS[this.ratioIdx]);
-    },
-    // planes that an air order sends: the same share as the troops
-    planeCount() {
-      const me = this.sim && this.sim.players[1];
-      if (!me || me.planes < 1) return 0;
-      const share = this.sendAbs != null ? 0.5 : UG.RATIOS[this.ratioIdx];
-      return Math.max(1, Math.min(me.planes, Math.round(me.planes * Math.max(share, 0.25))));
-    },
-    setArmy(v) { if (this.sim) this.sim.setArmy(1, v); UI().update(); },
-
-    // ---------- commands from UI ----------
-    setSpeed(s) {
-      if (s === 0 && this.speed !== 0) this.lastSpeed = this.speed;
-      this.speed = s;
-      UI().update();
-    },
-    togglePause() { this.setSpeed(this.speed === 0 ? (this.lastSpeed || 1) : 0); },
-    selectBuild(type) {
-      if (!this.sim || this.sim.phase === 'spawn') return;
-      const me = this.sim.players[1];
-      if (!me.alive) return;
-      if (this.mode && this.mode.type === type) { this.cancelMode(); return; }
-      if (type === 'missile') {
-        if (!me.tech.rocketry) { UI().error('needRocketry'); return; }
-        if (!me.silos.length) { UI().error('noSilo'); return; }
-      } else if (type === 'bomb' || type === 'para') {
-        if (!me.tech.aviation) { UI().error('needAviation'); return; }
-        if (type === 'para' && !me.tech.airborne) { UI().error('needAirborne'); return; }
-        if (!me.airports.length) { UI().error('noAirport'); return; }
-      } else {
-        const S = UG.STRUCTS[type];
-        if (S.req && !me.tech[S.req]) { UI().error('needTech', { x: UG.t('tech_' + S.req) }); return; }
-      }
-      this.mode = { type };
-      UI().closeInfo();
-      this.updatePreview();
-      UI().update();
-    },
-    cancelMode() { this.mode = null; this.renderer.preview = null; UI().update(); },
-    research(key) {
-      const r = this.sim.cmdResearch(1, key);
-      if (!r.ok) UI().error(r.reason);
-      UI().renderResearch(false);
-      requestAnimationFrame(() => UI().drawTreeLines());
-    },
-    cancelAttack(id) { if (this.sim) this.sim.cmdCancelAttack(1, id); UI().update(); },
-    toggleClouds() {
-      this.renderer.clouds = !this.renderer.clouds;
-      UG.store.set('uzaygenci.clouds', this.renderer.clouds ? '1' : '0');
-    },
-
-    showError(r) {
-      if (r.reason === 'needTech') UI().error('needTech', { x: '' });
-      else UI().error(r.reason);
-    },
-
-    // Send troops to a cell (land or by ship). Returns true when it went.
-    sendTo(cell, troops, forceBoat) {
-      const r = this.sim.cmdAttack(1, cell, troops, forceBoat);
-      if (!r.ok) { this.showError(r); return false; }
-      if (r.kind === 'boat') UI().feed('evBoatSent', null, 'info');
-      UI().update();
-      return true;
-    },
-
-    // Missile, air strike or paratroopers at a cell.
-    actAt(kind, cell, troops) {
-      const sim = this.sim;
-      let r;
-      if (kind === 'missile') r = sim.cmdMissile(1, cell);
-      else r = sim.cmdAir(1, kind, cell, this.planeCount(), troops != null ? troops : this.sendAmount());
-      if (!r.ok) { this.showError(r); return false; }
-      UI().update();
-      return true;
-    },
-
-    clickCell(cell, shift) {
-      const sim = this.sim;
-      if (!sim) return;
-      if (sim.phase === 'spawn') {
-        const r = sim.humanSpawn(cell);
-        if (!r.ok) UI().error(r.reason);
-        else { this.renderer.preview = null; this.renderer.centerOn(cell, 1.6); UI().update(true); }
-        return;
-      }
-      const me = sim.players[1];
-      if (!me.alive || cell < 0) return;
-      UI().closeInfo();
-      if (this.mode) {
-        const ty = this.mode.type;
-        let ok;
-        if (ACTION_MODES[ty]) ok = this.actAt(ty, cell);
-        else {
-          const r = sim.cmdBuild(1, ty, cell);
-          ok = r.ok;
-          if (!r.ok) this.showError(r);
-        }
-        if (ok && !shift) this.mode = null;
-        this.updatePreview();
-        UI().update();
-        return;
-      }
-      this.sendTo(cell, this.sendAmount(), shift);
-    },
-
-    updatePreview() {
-      const sim = this.sim, R = this.renderer;
-      const cell = R.hoverCell;
-      R.hoverOwner = 0;
-      if (!sim || cell < 0) { R.preview = this.mode && sim ? { type: this.mode.type, cell: -1 } : null; return; }
-      if (sim.phase === 'spawn') {
-        R.preview = { type: 'spawn', cell, ok: !!(this.world.land[cell] && sim.owner[cell] === 0) };
-        return;
-      }
-      const me = sim.players[1];
-      if (this.mode) {
-        const ty = this.mode.type;
-        if (ty === 'missile') {
-          const o = sim.owner[cell];
-          R.preview = { type: 'missile', cell, ok: o > 0 && o !== 1, r: sim.missileRadius(me) };
-        } else if (ty === 'bomb' || ty === 'para') {
-          R.preview = { type: ty, cell, ok: !sim.airCheck(1, ty, cell) };
-        } else {
-          R.preview = { type: ty, cell, ok: !sim.canPlace(me, ty, cell) };
-        }
-        return;
-      }
-      R.preview = null;
-      const o = this.world.land[cell] ? sim.owner[cell] : 0;
-      if (o > 0) R.hoverOwner = o;
-    },
+    openFile(f) { const r = new FileReader(); r.onload = () => this.unpack(r.result); r.readAsText(f); },
 
     // ---------- input ----------
-    bindInput() {
-      const cv = this.renderer.cv;
+    bind() {
+      const R = this.renderer, cv = R.cv;
       cv.addEventListener('contextmenu', e => e.preventDefault());
-      cv.addEventListener('mousedown', e => {
-        if (e.button !== 0 && e.button !== 2 && e.button !== 1) return;
-        this.drag = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, button: e.button };
-        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      });
-      window.addEventListener('mousemove', e => {
-        this.mouse.x = e.clientX; this.mouse.y = e.clientY;
-        this.mouseOnMap = e.target === cv;
+      cv.addEventListener('pointerdown', e => { this.drag = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; });
+      addEventListener('pointermove', e => {
+        this.mouse = { x: e.clientX, y: e.clientY, map: e.target === cv };
         const d = this.drag;
-        if (d) {
-          if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) d.moved = true;
-          if (d.moved) {
-            this.renderer.rotateBy(e.clientX - d.lx, e.clientY - d.ly);
-            if (this.renderer.autoRotate) this.renderer.autoRotate = false;
-          }
-          d.lx = e.clientX; d.ly = e.clientY;
-        }
-        this.hoverDirty = true;
+        if (!d) return;
+        if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) d.moved = true;
+        if (d.moved) { R.rotateBy(e.clientX - d.lx, e.clientY - d.ly); R.autoRotate = false; }
+        d.lx = e.clientX; d.ly = e.clientY;
       });
-      window.addEventListener('mouseup', e => {
-        const d = this.drag;
-        this.drag = null;
+      addEventListener('pointerup', e => {
+        const d = this.drag; this.drag = null;
         if (!d || d.moved || e.target !== cv) return;
-        const cell = this.renderer.screenToCell(e.clientX, e.clientY);
-        if (d.button === 0) this.clickCell(cell, e.shiftKey);
-        else if (d.button === 2) {
-          if (this.mode) this.cancelMode();
-          else if (this.inGame && this.sim && this.sim.phase !== 'spawn') UI().openInfo(cell, e.clientX, e.clientY);
-        }
+        const c = R.screenToCell(e.clientX, e.clientY), s = c >= 0 ? this.world.stateOf[c] : 0;
+        if (UI.screen === 'scr-pick') { if (s) UI.choose(UG.STATES[s].power); } else if (this.sim && !this.menuOpen) { UI.selectState(s); UI.update(); }
       });
-      cv.addEventListener('mouseleave', () => { this.renderer.hoverCell = -1; this.hoverDirty = true; });
-      cv.addEventListener('wheel', e => {
-        e.preventDefault();
-        this.renderer.zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY);
-        this.hoverDirty = true;
-      }, { passive: false });
-
-      window.addEventListener('keydown', e => {
-        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') && e.target.type !== 'range') return;
-        const code = e.code;
-        if (code.startsWith('Arrow')) { this.keys.add(code); e.preventDefault(); return; }
-        if (code === 'Escape') {
-          if (this.mode) this.cancelMode();
-          else if (UI().info) UI().closeInfo();
-          else if (UI().researchOpen) UI().toggleResearch(false);
-          else if (this.pausedMenu) this.closePause();
-          else if (this.inGame && document.getElementById('scr-end').classList.contains('hidden')) this.openPause();
+      cv.addEventListener('wheel', e => { e.preventDefault(); R.zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
+      addEventListener('keydown', e => {
+        const k = e.code;
+        if (k.startsWith('Arrow')) { this.keys.add(k); e.preventDefault(); return; }
+        if (k === 'Escape') {
+          if (UI.screen === 'scr-pick') this.toMenu();
+          else if (this.menuOpen) this.pauseMenu(false);
+          else if (UI.panel) UI.openPanel(null);
+          else if (UI.state) UI.selectState(0);
+          else this.pauseMenu(true);
           return;
         }
-        if (!this.inGame || this.pausedMenu) return;
-        const digit = /^(Digit|Numpad)([0-9])$/.exec(code);
-        if (digit) {
-          const k = digit[2] === '0' ? 9 : +digit[2] - 1;
-          if (UG.BUILD_ORDER[k]) this.selectBuild(UG.BUILD_ORDER[k]);
-          return;
-        }
-        if (code === 'Space') { e.preventDefault(); this.togglePause(); }
-        else if (code === 'KeyM') this.selectBuild('missile');
-        else if (code === 'KeyB') this.selectBuild('bomb');
-        else if (code === 'KeyP') this.selectBuild('para');
-        else if (code === 'KeyQ') this.setRatio(this.sendAbs != null ? this.ratioIdx : this.ratioIdx - 1);
-        else if (code === 'KeyE') this.setRatio(this.sendAbs != null ? this.ratioIdx : this.ratioIdx + 1);
-        else if (code === 'KeyR') UI().toggleResearch();
-        else if (code === 'KeyC') {
-          const me = this.sim.players[1];
-          const cap = this.sim.structs.get(me.capitalId);
-          this.renderer.centerOn(cap ? cap.cell : me.labelCell);
-        } else if (code === 'Equal' || code === 'NumpadAdd') this.renderer.zoomBy(1.2);
-        else if (code === 'Minus' || code === 'NumpadSubtract') this.renderer.zoomBy(1 / 1.2);
+        if (!this.sim || this.menuOpen || this.sim.phase !== 'play') return;
+        const list = [0, 1, 2, 4, 8], tab = { Digit1: 'country', Digit2: 'market', Digit3: 'deals', Digit4: 'news' }[k];
+        if (tab) UI.openPanel(tab);
+        else if (k === 'Space') { e.preventDefault(); this.setSpeed(this.speed ? 0 : this.lastSpeed); }
+        else if (k === 'Equal' || k === 'NumpadAdd') this.setSpeed(list[Math.min(4, list.indexOf(this.speed) + 1)]);
+        else if (k === 'Minus' || k === 'NumpadSubtract') this.setSpeed(list[Math.max(0, list.indexOf(this.speed) - 1)]);
+        else if (k === 'KeyC') R.centerOn(UG.STATES[UG.CAPITAL[this.sim.human]].cell, 1.5);
+        UI.update();
       });
-      window.addEventListener('keyup', e => this.keys.delete(e.code));
-      window.addEventListener('blur', () => { this.keys.clear(); this.drag = null; });
+      addEventListener('keyup', e => this.keys.delete(e.code));
+      addEventListener('blur', () => { this.keys.clear(); this.drag = null; });
     },
 
     // ---------- loop ----------
     loop(ts) {
       const dt = Math.min(0.25, (ts - this.last) / 1000);
       this.last = ts;
-      const R = this.renderer;
-
+      const R = this.renderer, sim = this.sim;
       if (this.keys.size) {
-        const sp = 420 * dt;
-        let dx = 0, dy = 0;
-        if (this.keys.has('ArrowLeft')) dx += sp;
-        if (this.keys.has('ArrowRight')) dx -= sp;
-        if (this.keys.has('ArrowUp')) dy += sp;
-        if (this.keys.has('ArrowDown')) dy -= sp;
-        if (dx || dy) { R.rotateBy(dx, dy); this.hoverDirty = true; }
+        const v = 420 * dt, on = k => (this.keys.has(k) ? v : 0);
+        R.rotateBy(on('ArrowLeft') - on('ArrowRight'), on('ArrowUp') - on('ArrowDown'));
       }
-
-      const sim = this.sim;
-      if (sim && !this.pausedMenu && sim.phase !== 'spawn' && this.speed > 0) {
-        this.acc += dt * this.speed;
-        let n = 0;
-        while (this.acc >= UG.DT && n < 16) { sim.tick(); this.acc -= UG.DT; n++; }
-        if (n >= 16) this.acc = 0;
-        if (sim.phase === 'play') {
-          this.autosaveT += dt;
-          if (this.autosaveT >= AUTOSAVE_SEC) { this.autosaveT = 0; UG.Save.writeLocal(sim); }
-        }
+      const run = sim && !this.menuOpen && sim.phase === 'play' && !sim.events.length ? this.speed : 0;
+      if (run) {
+        this.acc += dt * run / DAY_SEC;
+        while (this.acc >= 1 && sim.phase === 'play' && !sim.events.length) { sim.tick(); this.acc -= 1; }
+        if (sim.events.length) this.acc = 0;
       }
-
-      if (this.hoverDirty || (sim && sim.tickN % 5 === 0)) {
-        this.hoverDirty = false;
-        // no hover (and no tooltip) while the mouse is over a panel or a menu is open
-        const onMap = this.mouse.x >= 0 && this.mouseOnMap && !this.drag && !this.pausedMenu;
-        R.hoverCell = onMap ? R.screenToCell(this.mouse.x, this.mouse.y) : -1;
-        if (this.inGame) {
-          this.updatePreview();
-          UI().tooltip(this.mouse.x, this.mouse.y, this.mode ? -1 : R.hoverCell);
-        }
-      }
-
+      if (sim) R.clock = sim.day + this.acc; else R.clock += dt * 0.5;
+      const c = this.mouse.map && !this.drag && UI.screen !== 'scr-main' && !this.menuOpen ? R.screenToCell(this.mouse.x, this.mouse.y) : -1;
+      R.hoverState = c >= 0 ? this.world.stateOf[c] : 0;
+      UI.hover(c, this.mouse.x, this.mouse.y);
       R.frame(ts, dt);
-
       this.uiT += dt;
-      if (this.inGame && this.uiT > 0.25) { this.uiT = 0; UI().update(); }
-      requestAnimationFrame(t => this.loop(t));
+      if (this.uiT > 0.25) { this.uiT = 0; UI.update(); }
+      requestAnimationFrame(x => this.loop(x));
     }
   };
-
-  window.addEventListener('load', () => G.init());
+  addEventListener('load', () => G.init());
 })(window.UG);
