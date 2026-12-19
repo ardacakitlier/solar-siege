@@ -18,6 +18,8 @@
   UG.NUKE.meteor = { price: [0], outer: 8, inner: 5, speed: 9 };
   // things without a place on the ground
   UG.SPACE = { orbital: { price: [12 * M], time: 100 }, dyson: { price: [15 * M], time: 150, hull: 6000 }, pdest: { price: [50 * M], hull: 20000 }, reinforce: { price: [500 * K] } };
+  // a laser shot in ticks: gathering power, the beam, cooling down
+  UG.ZAP = { charge: 7, beam: 8, cool: 12 };
   UG.LASER = { laser: { range: 800, reload: 150 }, orbital: { range: Infinity, reload: 200 } };
   UG.DYSON_PAY = 70 * K;
   UG.MINER_PAY = 40 * K;
@@ -34,6 +36,7 @@
       this.holes = [];
       this.doom = [];
       this.beams = [];
+      this.zaps = [];
       this.cracks = new Map();
       this.rocks = [];
       for (let i = 0; i < ROCKS; i++) this.addRock(false);
@@ -95,18 +98,25 @@
       if (o && this.allied(pid, o)) this.breakAlly(pid, o);
       this.provoke(pid, o);
       g.ready = this.tick + (this.easy(pid) ? 8 : UG.LASER[key].reload);
-      const spots = key === 'orbital' ? [[0, 0, 10]] : [[0, 0, 4]];
-      if (key === 'laser') for (let i = 0; i < 6; i++) { const a = this.rng.next() * 6.28, d = 6 + this.rng.next() * 9; spots.push([Math.cos(a) * d, Math.sin(a) * d, 3]); }
-      for (const [dx, dy, r] of spots) {
-        const x = tx + dx, y = ty + dy, s = this.shieldAt(w, x, y, pid);
-        this.beams.push({ x: g.x, y: g.y, tx: x, ty: y, c: key === 'orbital' ? '#c07bff' : '#ff4a3d', w: key === 'orbital' ? 9 : 4, t: this.tick });
-        if (s) { this.absorb(s, x, y); continue; }
-        this.blast(wd, Math.round(x - wd.cx + wd.r), Math.round(y - wd.cy + wd.r), r, r, pid);
-        this.booms.push({ x, y, r: r * 1.3, t: this.tick });
-      }
+      // the turret's beam cuts across the target, the satellite's stays on it and widens
+      const spots = key === 'orbital' ? [[0, 0, 5], [0, 0, 7], [0, 0, 9], [0, 0, 10]] : [], a = this.rng.next() * 6.28, bend = (this.rng.next() - 0.5) * 8;
+      if (key === 'laser') for (let i = -3; i <= 3; i++) { const u = i * 4.4, v = bend * (i * i / 9 - 0.3) * (i ? 1 : 0); spots.push([Math.cos(a) * u - Math.sin(a) * v, Math.sin(a) * u + Math.cos(a) * v, i ? 3 : 4]); }
+      this.zaps.push({ gun: g, key, by: pid, w, tx, ty, t0: this.tick, spots, i: 0 });
       if (o === this.human && pid !== this.human) this.events.push({ k: 'laserHit', x: p.name, s: key });
-      if (pid === this.human) this.events.push({ k: 'laserDone', s: key });
       return g;
+    },
+    stepZaps() {
+      const Z = UG.ZAP;
+      for (const q of this.zaps) {
+        const age = this.tick - q.t0 - Z.charge;
+        if (q.i >= q.spots.length || age < 0) { if (age < 0 && (q.gun.dead || q.gun.owner !== q.by)) q.dead = true; continue; }
+        if (q.i > age * q.spots.length / Z.beam) continue;
+        const [dx, dy, r] = q.spots[q.i++], x = q.tx + dx, y = q.ty + dy, wd = this.sys.worlds[q.w], s = this.shieldAt(q.w, x, y, q.by);
+        if (s) this.absorb(s, x, y);
+        else { this.blast(wd, Math.round(x - wd.cx + wd.r), Math.round(y - wd.cy + wd.r), r, r, q.by); this.booms.push({ x, y, r: r * 1.3, t: this.tick }); }
+        if (q.i === q.spots.length && q.by === this.human) this.events.push({ k: 'laserDone', s: q.key });
+      }
+      this.zaps = this.zaps.filter(q => !q.dead && this.tick - q.t0 < Z.charge + Z.beam + Z.cool);
     },
 
     // ---------- things in space ----------
@@ -134,6 +144,7 @@
     },
     stepSpace() {
       this.moveSpace();
+      this.stepZaps();
       for (const s of this.sats) if (!s.dead && !this.players[s.owner].pw[s.w]) { s.dead = true; if (s.owner === this.human) this.events.push({ k: 'lost', s: 'orbital' }); }
       for (const s of [...this.sats, ...this.dysons]) {
         if (s.dead) continue;
