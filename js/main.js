@@ -12,15 +12,14 @@
   let sys = null;
   const show = (id, on) => $(id).classList.toggle('hidden', !on);
 
-  function boot() {
+  async function boot() {
+    try { await UG.loadArt(); } catch (e) { $('loading').textContent = e.message; return; }
     app.ren = new UG.Renderer($('view'));
     UI.init(app);
-    setTimeout(() => {
-      sys = UG.buildSystem(1234);
-      $('loading').remove();
-      toMenu();
-      requestAnimationFrame(frame);
-    }, 20);
+    sys = UG.buildSystem(1234);
+    $('loading').remove();
+    toMenu();
+    requestAnimationFrame(frame);
   }
 
   function toMenu() {
@@ -109,8 +108,10 @@
         if (app.mouse) hover(false);
       }
     } else if (app.mode === 'menu') {
-      app.ren.cam.x = Math.sin(now / 26000) * 500;
-      app.ren.cam.y = Math.cos(now / 31000) * 300;
+      const c = app.ren.cam, wide = cv.width > 900;
+      c.z = Math.min(cv.width, cv.height * 1.5) / 1250;
+      c.x = (wide ? -cv.width * 0.17 / c.z : 0) + 60 + Math.sin(now / 24000) * 120;
+      c.y = 130 + Math.cos(now / 19000) * 90;
     }
     app.ren.flush();
     app.ren.draw(now);

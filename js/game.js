@@ -6,7 +6,7 @@
   const TN_COST = [6, 8, 11];        // troops per unclaimed tile, by terrain
   const TER_MULT = [1, 1.25, 1.6];   // how much harder each terrain is to take from someone
   const TER_SPEED = [1, 1.35, 1.8];  // how much of an attack's tick budget a tile uses
-  const SHIP_SPEED = 9;              // space units per tick
+  const SHIP_SPEED = 7;              // space units per tick
   UG.MAX_SHIPS = 3;
   UG.HUMAN_COLOR = '#b05ae0';
 

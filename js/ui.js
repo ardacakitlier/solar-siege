@@ -3,7 +3,7 @@
 // buttons carry data-act and are handled on pointerdown, so a redraw never swallows a click.
 (function (UG) {
   const $ = id => document.getElementById(id);
-  const esc = UG.escape, fmt = UG.fmt, t = UG.t;
+  const esc = UG.escape, fmt = UG.fmt, t = UG.t, icon = UG.icon;
   const pct = v => UG.fmtPct(v, v < 0.1 ? 2 : 1);
   const UI = UG.UI = {};
   let app = null;
@@ -15,47 +15,22 @@
   }
   const show = (id, on) => $(id).classList.toggle('hidden', !on);
 
-  // 7x7 pixel icons for the bottom bar, turned into images once.
-  const ICONS = {
-    s_colony: ['...1...', '..111..', '.11111.', '1111111', '1.1.1.1', '1111111', '1111111'],
-    s_station: ['1..1..1', '11.1.11', '1111111', '..111..', '1111111', '11.1.11', '1..1..1'],
-    s_factory: ['1......', '1..1.1.', '1.11.11', '1111111', '1.1.1.1', '1111111', '1111111'],
-    s_defense: ['1111111', '1.....1', '1.111.1', '1.111.1', '.1...1.', '..1.1..', '...1...'],
-    s_mdefense: ['...1...', '..111..', '...1...', '.1.1.1.', '.1.1.1.', '1111111', '1.....1'],
-    s_silo: ['...1...', '..111..', '..111..', '..111..', '.11111.', '1.111.1', '1111111'],
-    s_starship: ['...1...', '..111..', '..111..', '.11111.', '1111111', '1.111.1', '..1.1..'],
-    s_destroyer: ['...1...', '..111..', '.1.1.1.', '.11111.', '1111111', '1111111', '11...11'],
-    s_atomic: ['..111..', '.11111.', '.11111.', '..111..', '...1...', '.11111.', '1111111'],
-    s_hydrogen: ['.11111.', '1111111', '1111111', '.11111.', '..111..', '.11111.', '1111111'],
-    star: ['...1...', '...1...', '1111111', '.11111.', '..111..', '.11.11.', '.1...1.']
-  };
-  const iconUrl = {};
-  function makeIcons() {
-    for (const k in ICONS) {
-      const c = document.createElement('canvas');
-      c.width = c.height = 7;
-      const x = c.getContext('2d');
-      x.fillStyle = '#e9edff';
-      ICONS[k].forEach((row, y) => { for (let i = 0; i < 7; i++) if (row[i] === '1') x.fillRect(i, y, 1, 1); });
-      iconUrl[k] = c.toDataURL();
-    }
-  }
   const SLOTS = [
     ['structures', [['s_colony', '100K'], ['s_station', '50K'], ['s_factory', '10K'], ['s_defense', '50K'], ['s_mdefense', '1M'], ['s_silo', '1M']]],
     ['fleet', [['s_starship', '250K'], ['s_destroyer', '5M']]],
     ['weapons', [['s_atomic', '750K'], ['s_hydrogen', '3.5M']]]
   ];
 
-  UI.init = function (a) { app = a; makeIcons(); };
+  UI.init = function (a) { app = a; };
   UI.reset = function () { for (const k in cache) delete cache[k]; };
 
   // ---------- main menu ----------
   UI.menu = function () {
     const o = app.opts, ds = ['relaxed', 'standard', 'brutal'];
     $('menu').innerHTML = `
-      <canvas id="titleCv"></canvas>
+      <h1 class="title"><span>SOLAR</span><span>SIEGE</span></h1>
       <div class="panel menu-panel">
-        <div class="ph">&#9654; ${t('play_solo')}</div>
+        <div class="ph">${icon('globe')} ${t('play_solo')}</div>
         <label>${t('your_name')}</label>
         <input id="pname" maxlength="18" placeholder="${esc(t('default_name'))}" value="${esc(o.name)}">
         <label>${t('map')}</label>
@@ -70,7 +45,6 @@
         <div class="menu-foot"><button data-act="help">${t('how_to')}</button><button data-act="lang">${UG.lang === 'tr' ? 'English' : 'Türkçe'}</button></div>
       </div>
       <div class="ver">Solar Siege v${UG.VERSION}</div>`;
-    UG.drawTitle($('titleCv'));
   };
 
   // ---------- in-game HUD ----------
@@ -83,11 +57,11 @@
     const secs = prot ? (g.protectEnd - g.tick) / UG.TICKS_PER_SEC : g.tick / UG.TICKS_PER_SEC;
     const lead = g.players[g.leader] || h, you = g.share(h), ls = g.share(lead);
     set('topbar', `
-      <div class="tb-l"><small class="${prot ? 'green' : ''}">${prot ? '&#9960; ' + t('protected') : t('match_time')}</small><b>${UG.fmtTime(secs)}</b></div>
+      <div class="tb-l"><small class="${prot ? 'green' : ''}">${prot ? icon('shield') + ' ' + t('protected') : t('match_time')}</small><b>${UG.fmtTime(secs)}</b></div>
       <div class="tb-r">
-        <div class="tb-row"><small>&#9673; ${t('control')}</small><small class="gold">${t('goal')}</small></div>
+        <div class="tb-row"><small>${icon('globe')} ${t('control')}</small><small class="gold">${t('goal')}</small></div>
         <div class="ctrl"><i class="you" style="width:${(you * 100).toFixed(2)}%"></i><i class="lead" style="left:${(ls * 100).toFixed(2)}%;background:${lead.color}"></i><i class="goal"></i></div>
-        <div class="tb-row"><span><i class="dot" style="background:${h.color}"></i>${t('you')} ${pct(you)}</span><span class="gold">&#9819; <i class="dot" style="background:${lead.color}"></i>${esc(lead.name)} ${pct(ls)}</span></div>
+        <div class="tb-row"><span><i class="dot" style="background:${h.color}"></i>${t('you')} ${pct(you)}</span><span class="gold">${icon('crown')} <i class="dot" style="background:${lead.color}"></i>${esc(lead.name)} ${pct(ls)}</span></div>
       </div>`);
     const rank = g.ranking(), me = rank.findIndex(p => p.id === h.id);
     set('rank', `&#9776; ${me >= 0 ? '#' + (me + 1) : '-'} · ${pct(you)}`);
@@ -104,17 +78,17 @@
     for (const s of g.ships) if (!s.dead && s.from === h.id) war += s.troops;
     let n = 1;
     const slots = SLOTS.map(([gk, items]) => `<div class="grp"><small>${t(gk)}</small><div class="row">${items.map(([k, price]) =>
-      `<div class="slot" title="${esc(t(k) + ' · ' + t('locked'))}"><small>${(n++) % 10}</small><i class="ico" style="background-image:url(${iconUrl[k]})"></i><b>${price}</b></div>`).join('')}</div></div>`).join('');
+      `<div class="slot" title="${esc(t(k) + ' · ' + t('locked'))}"><small>${(n++) % 10}</small>${icon(k.slice(2))}<b>${price}</b></div>`).join('')}</div></div>`).join('');
     set('bottombar', `
       <div class="bb me"><i class="sw" style="background:${h.color}"></i><div><b>${esc(h.name)}</b><small>${t('of_worlds', { p: pct(you) })}</small></div></div>
-      <div class="bb troops"><div class="lbl"><span>${t('troops')}</span><span class="${rate >= 0 ? 'green' : 'red'}">${rate >= 0 ? '+' : '-'}${fmt(Math.abs(rate))}${t('per_s')}</span></div>
+      <div class="bb troops"><div class="lbl"><span>${icon('troops')} ${t('troops')}</span><span class="${rate >= 0 ? 'green' : 'red'}">${rate >= 0 ? '+' : '-'}${fmt(Math.abs(rate))}${t('per_s')}</span></div>
         <div class="big">${fmt(h.troops)} <small>/ ${fmt(cap)}</small></div>
         <div class="bar"><i style="width:${Math.min(100, h.troops / cap * 100).toFixed(1)}%"></i></div>
         ${war >= 1 ? `<small class="war">${t('at_war', { n: fmt(war) })}</small>` : ''}</div>
-      <div class="bb atk"><div class="lbl"><span>&#9876; ${t('attack')}</span><span class="gold">${Math.round(app.pct * 100)}%</span></div>
+      <div class="bb atk"><div class="lbl"><span>${icon('attack')} ${t('attack')}</span><span class="gold">${Math.round(app.pct * 100)}%</span></div>
         <div class="pcts">${[0.1, 0.25, 0.35, 0.5, 0.75].map(v => `<button data-act="pct" data-v="${v}" class="${app.pct === v ? 'on' : ''}">${Math.round(v * 100)}%</button>`).join('')}</div></div>
-      <div class="bb cred"><div class="lbl"><span>${t('credits')}</span><span class="green">+${fmt(h.alive ? 1000 : 0)}${t('per_s')}</span></div><div class="big gold">${fmt(h.credits)}</div></div>
-      <div class="bb slots">${slots}<div class="grp"><small>${t('unlocks')}</small><div class="row"><div class="slot arsenal" title="${esc(t('arsenal') + ' · ' + t('locked'))}"><i class="ico" style="background-image:url(${iconUrl.star})"></i><b>${t('arsenal')}</b></div></div></div></div>`);
+      <div class="bb cred"><div class="lbl"><span>${icon('credits')} ${t('credits')}</span><span class="green">+${fmt(h.alive ? 1000 : 0)}${t('per_s')}</span></div><div class="big gold">${fmt(h.credits)}</div></div>
+      <div class="bb slots">${slots}<div class="grp"><small>${t('unlocks')}</small><div class="row"><div class="slot arsenal" title="${esc(t('arsenal') + ' · ' + t('locked'))}">${icon('star')}<b>${t('arsenal')}</b></div></div></div></div>`);
   };
 
   UI.attacks = function () {
@@ -124,20 +98,20 @@
       if (a.dead) continue;
       if (a.from === hid) {
         o++;
-        rows.push(`<div class="arow out"><span>&#9876;</span><span class="nm">${a.to ? esc(g.players[a.to].name) : t('expansion')}</span><b>${fmt(a.troops)}</b><button data-act="retreat" data-id="${a.id}" title="${esc(t('retreat'))}">&#8617;</button></div>`);
+        rows.push(`<div class="arow out">${icon(a.to ? 'attack' : 'globe')}<span class="nm">${a.to ? esc(g.players[a.to].name) : t('expansion')}</span><b>${fmt(a.troops)}</b><button data-act="retreat" data-id="${a.id}" title="${esc(t('retreat'))}">${icon('retreat')}</button></div>`);
       } else if (a.to === hid) {
         i++;
-        rows.push(`<div class="arow in"><span class="red">&#9678;</span><span class="nm">${esc(g.players[a.from].name)}</span><b class="red">${fmt(a.troops)}</b><button data-act="showp" data-id="${a.from}" title="${esc(t('focus'))}">&#9673;</button></div>`);
+        rows.push(`<div class="arow in">${icon('attack', 'red')}<span class="nm">${esc(g.players[a.from].name)}</span><b class="red">${fmt(a.troops)}</b><button data-act="showp" data-id="${a.from}" title="${esc(t('focus'))}">${icon('focus')}</button></div>`);
       }
     }
     for (const s of g.ships) {
       if (s.dead) continue;
       const wn = UG.wname(g.sys.worlds[g.sys.worldOf[s.dest]]);
-      if (s.from === hid) { o++; rows.push(`<div class="arow"><span>&#10148;</span><span class="nm">${esc(t('ship_to', { x: wn }))}</span><b>${fmt(s.troops)}</b></div>`); }
-      else if (s.to === hid) { i++; rows.push(`<div class="arow in"><span class="red">&#10148;</span><span class="nm">${esc(g.players[s.from].name)}</span><b class="red">${fmt(s.troops)}</b></div>`); }
+      if (s.from === hid) { o++; rows.push(`<div class="arow">${icon('ship')}<span class="nm">${esc(t('ship_to', { x: wn }))}</span><b>${fmt(s.troops)}</b></div>`); }
+      else if (s.to === hid) { i++; rows.push(`<div class="arow in">${icon('ship', 'red')}<span class="nm">${esc(g.players[s.from].name)}</span><b class="red">${fmt(s.troops)}</b></div>`); }
     }
     show('attacks', rows.length > 0);
-    if (rows.length) set('attacks', `<div class="ah"><span>&#9876; ${t('attacks')}</span><small class="dim">${t('out_in', { o, i })}</small></div>` + rows.slice(0, 8).join(''));
+    if (rows.length) set('attacks', `<div class="ah"><span>${icon('attack')} ${t('attacks')}</span><small class="dim">${t('out_in', { o, i })}</small></div>` + rows.slice(0, 8).join(''));
   };
 
   UI.infoPanel = function () {
@@ -178,7 +152,7 @@
       html = `<div class="tt-h"><b>${t('unclaimed')}</b></div><div class="tt-s">${terr} · ${wn}</div>`;
       if (g.phase === 'spawn') {
         const n = g.crowd(tt), key = n >= 6 ? 'crowded' : n >= 3 ? 'normal_start' : 'quiet', cl = n >= 6 ? 'red' : n >= 3 ? 'gold' : 'green';
-        html += `<div class="tt-r"><span>${t('tt_neigh')}</span><b class="${cl}">${t('nearby', { n })} · ${t(key)}</b></div><div class="tt-a green">&#9678; ${t('place_here')}</div>`;
+        html += `<div class="tt-r"><span>${t('tt_neigh')}</span><b class="${cl}">${t('nearby', { n })} · ${t(key)}</b></div><div class="tt-a green">${icon('focus')} ${t('place_here')}</div>`;
       }
     } else {
       const p = g.players[o], me = o === g.human;
@@ -192,10 +166,10 @@
     }
     if (g.phase === 'play') {
       const a = UI.actionFor(tt);
-      if (a.k === 'attack') html += `<div class="tt-a red">&#9876; ${t('click_attack', { n: fmt(a.n) })}</div>`;
-      else if (a.k === 'expand') html += `<div class="tt-a green">&#10010; ${t('click_expand', { n: fmt(a.n) })}</div>`;
-      else if (a.k === 'ship') html += `<div class="tt-a gold">&#10148; ${t('click_ship', { n: fmt(a.n) })}</div>`;
-      else if (a.k === 'own') html += `<div class="tt-a dim">&#9432; ${t('own_land')}</div>`;
+      if (a.k === 'attack') html += `<div class="tt-a red">${icon('attack')} ${t('click_attack', { n: fmt(a.n) })}</div>`;
+      else if (a.k === 'expand') html += `<div class="tt-a green">${icon('globe')} ${t('click_expand', { n: fmt(a.n) })}</div>`;
+      else if (a.k === 'ship') html += `<div class="tt-a gold">${icon('ship')} ${t('click_ship', { n: fmt(a.n) })}</div>`;
+      else if (a.k === 'own') html += `<div class="tt-a dim">${icon('info')} ${t('own_land')}</div>`;
       else if (a.k === 'norim') html += `<div class="tt-a dim">${t('need_rim')}</div>`;
       if (a.k !== 'none') html += `<div class="tt-f">${t('right_more')}</div>`;
     }
@@ -211,14 +185,14 @@
   UI.ring = function (tt, x, y) {
     const g = app.game, o = g.owner[tt], a = UI.actionFor(tt), p = o ? g.players[o] : null;
     const items = [
-      { k: 'attack', ic: '&#9876;', x: 0, y: -62, on: a.k === 'attack' || a.k === 'expand' },
-      { k: 'ship', ic: '&#10148;', x: 62, y: -14, on: !!app.rim && o !== g.human && g.phase === 'play' },
-      { k: 'ally', ic: '&#9775;', x: 40, y: 52, on: false },
-      { k: 'focus', ic: '&#9673;', x: -40, y: 52, on: true },
-      { k: 'info', ic: '&#9432;', x: -62, y: -14, on: !!p }
+      { k: 'attack', x: 0, y: -62, on: a.k === 'attack' || a.k === 'expand' },
+      { k: 'ship', x: 62, y: -14, on: !!app.rim && o !== g.human && g.phase === 'play' },
+      { k: 'ally', x: 40, y: 52, on: false },
+      { k: 'focus', x: -40, y: 52, on: true },
+      { k: 'info', x: -62, y: -14, on: !!p }
     ];
     $('ring').innerHTML = `<div class="ring-bg"></div><div class="ring-title"><span>${esc(p ? p.name : t('unclaimed'))}</span></div>` +
-      items.map(it => `<button class="rb ${it.on ? '' : 'off'}" style="left:${it.x}px;top:${it.y}px" data-act="${it.on ? 'ring-' + it.k : 'noop'}" ${it.k === 'ally' ? `title="${esc(t('locked'))}"` : ''}><span>${it.ic}</span><small>${t('r_' + it.k)}</small></button>`).join('') +
+      items.map(it => `<button class="rb ${it.on ? '' : 'off'}" style="left:${it.x}px;top:${it.y}px" data-act="${it.on ? 'ring-' + it.k : 'noop'}" ${it.k === 'ally' ? `title="${esc(t('locked'))}"` : ''}>${icon(it.k)}<small>${t('r_' + it.k)}</small></button>`).join('') +
       `<button class="rb close" data-act="ring-close">&#10005;</button>`;
     const el = $('ring');
     el.style.left = UG.clamp(x, 120, window.innerWidth - 120) + 'px';
