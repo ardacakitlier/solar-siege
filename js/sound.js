@@ -13,32 +13,34 @@
     unlock: [['maximize_006'], 0.5, 0, 0],
     unlock2: [['confirmation_002'], 0.45, 0, 0],
     expand: [['drop_004'], 0.55, 0, 120],
-    attack: [['switch_003'], 0.6, 0, 120],
-    warn: [['error_007'], 0.35, 0, 1500],
+    attack: [['jingles_HIT00'], 0.5, 0, 120],
+    warn: { gap: 1500, l: [['minimize_005', 0.32, 0.8]] },
     conquer: [['confirmation_004'], 0.35, 0, 700],
     offer: [['question_002'], 0.3, 0, 0],
-    ally: { gap: 0, l: [['jingles_PIZZA02', 0.6], ['*chord', 0.35, 1, 450]] },
-    betray: { gap: 0, l: [['jingles_PIZZA14', 0.75, 0.85], ['lowFrequency_explosion_001', 0.3, 0.8]] },
-    money: [['glass_003'], 0.07, 0, 700],
+    ally: [['confirmation_003'], 0.45, 0, 0],
+    betray: { gap: 0, l: [['*fall', 0.5]] },
+    money: [['glass_006'], 0.1, 0, 700],
     dropship: [['thrusterFire_002'], 0.3, 1.4, 300],
     war: { gap: 0, l: [['*horn', 0.5], ['lowFrequency_explosion_001', 0.35, 0.7]] },
-    launchA: { gap: 250, l: [['thrusterFire_000', 0.9, 1.3, 0, 1.6], ['laserRetro_002', 0.12, 0.8]] },
+    launchA: { gap: 250, l: [['thrusterFire_004', 0.9, 1.6, 0, 1.5]] },
     launchH: { gap: 400, l: [['thrusterFire_003', 0.85, 0.7, 0, 3.4], ['lowFrequency_explosion_001', 0.45, 0.8]] },
     launchB: { gap: 400, l: [['forceField_003', 0.25, 0.5], ['spaceEngineLow_003', 0.25, 1.4, 100, 2.2]] },
-    boomA: { gap: 250, l: [['explosionCrunch_003', 0.65], ['lowFrequency_explosion_000', 0.4, 1.2]] },
+    boomA: { gap: 250, l: [['impactMetal_001', 0.6, 0.5], ['explosionCrunch_000', 0.5, 0.7]] },
     boomH: { gap: 400, l: [['lowFrequency_explosion_000', 0.9, 0.7], ['explosionCrunch_004', 0.7, 0.6], ['explosionCrunch_003', 0.5, 0.5, 380]] },
     shot: [['laserSmall_000', 'laserSmall_001', 'laserSmall_002'], 0.6, 0, 110],
     heavy: [['laserLarge_000', 'laserLarge_001'], 0.4, 0, 150],
-    scatter: [['laserRetro_004'], 0.4, 0, 60],
+    scatter: { gap: 60, l: [['laserSmall_004', 0.45, 0.7]] },
     orbital: [['laserLarge_003'], 0.7, 0, 200],
-    boom: [['explosionCrunch_000', 'explosionCrunch_002'], 0.35, 0, 120],
+    boom: { gap: 120, l: [['lowFrequency_explosion_001', 0.35, 1.4]] },
     bigboom: [['explosionCrunch_003', 'explosionCrunch_004'], 0.55, 0, 200],
     shield: [['forceField_002'], 0.35, 0, 200],
-    hole: { gap: 500, l: [['forceField_001', 0.4, 0.5], ['lowFrequency_explosion_001', 0.8, 0.6]] },
+    hole: { gap: 500, l: [['computerNoise_003', 0.25, 0.35, 0, 5], ['lowFrequency_explosion_000', 0.6, 0.6]] },
     nuke: [['lowFrequency_explosion_000'], 1, 0, 300],
     charge: [['spaceEngineLow_003'], 0.28, 4.6, 1000]
   };
-  const MUSIC = { menu: ['music-menu', 0.6], match: ['music-match', 0.5], war: ['music-war', 0.16] };
+  const MUSIC = { menu: ['music-menu', 0.6], match: ['music-match', 0.5], war: ['music-war.mp3', 0.17] };
+  // over everything; the sounds were picked by ear at this level
+  const LOUD = 0.55;
   const pool = {}, last = {}, place = {};
   const Snd = UG.Snd = { sfx: UG.store.get('solarsiege.sfx') !== '0', musicOn: UG.store.get('solarsiege.music') !== '0', ready: false };
   let track = null, want = 'menu', ctx = null;
@@ -50,10 +52,11 @@
     try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ctx = null; }
     Snd.music(want);
   };
+  const src = file => (UG.SND_DIR || 'snd/') + file + (file.includes('.') ? '' : '.ogg');
   function voice(file) {
     const list = pool[file] || (pool[file] = []);
     let a = list.find(x => x.ended || x.paused);
-    if (!a && list.length < 4) { a = new Audio((UG.SND_DIR || 'snd/') + file + '.ogg'); list.push(a); }
+    if (!a && list.length < 4) { a = new Audio(src(file)); list.push(a); }
     return a;
   }
   // Starts one file. keep: seconds after which it has faded out, 0 for all of it.
@@ -86,19 +89,19 @@
   Snd.play = function (name, vol, rate) {
     const d = S[name], now = performance.now(), v = vol == null ? 1 : vol;
     if (!Snd.ready || !Snd.sfx || !d || now - (last[name] || -1e9) < (d.l ? d.gap : d[3])) return false;
-    if (d.l) { if (v < 0.04) return false; last[name] = now; Snd.layers(d.l, v, rate); return true; }
-    if (d[1] * v < 0.01 || !start(d[0], d[1] * v, rate || 1, d[2])) return false;
+    if (d.l) { if (v < 0.04) return false; last[name] = now; Snd.layers(d.l, v * LOUD, rate); return true; }
+    if (d[1] * v < 0.01 || !start(d[0], d[1] * v * LOUD, rate || 1, d[2])) return false;
     last[name] = now;
     return true;
   };
   // Simple tones made on the spot: [start, frequency, length, loudness, kind]
-  function tones(list) {
+  function tones(list, k) {
     if (!Snd.ready || !Snd.sfx || !ctx) return;
     if (ctx.state === 'suspended') ctx.resume();
     for (const [at, f, len, v, kind] of list) {
       const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + at;
       o.type = kind || 'triangle'; o.frequency.value = f;
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * (k || 1), t + 0.02); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
       o.connect(g); g.connect(ctx.destination);
       o.start(t); o.stop(t + len + 0.05);
     }
@@ -120,9 +123,9 @@
     chord: v => tones([[0, 523, 1.3, 0.2 * v], [0.05, 659, 1.3, 0.16 * v], [0.1, 784, 1.5, 0.16 * v], [0.16, 1047, 1.6, 0.1 * v]]),
     fall: v => brass([[0, 220, 0.4], [0.42, 208, 0.4], [0.84, 147, 1.2]], v)
   };
-  Snd.siren = () => tones([0, 1, 2].flatMap(i => [[i * 0.5, 660, 0.24, 0.09, 'square'], [i * 0.5 + 0.25, 495, 0.24, 0.09, 'square']]));
-  Snd.win = () => tones([[0, 392, 0.5, 0.16], [0.14, 494, 0.5, 0.16], [0.28, 587, 0.5, 0.16], [0.42, 784, 1.4, 0.2], [0.42, 587, 1.4, 0.1], [0.42, 988, 1.4, 0.08]]);
-  Snd.lose = () => tones([[0, 330, 0.6, 0.16], [0.3, 277, 0.6, 0.16], [0.6, 220, 1.6, 0.18], [0.6, 165, 1.6, 0.12]]);
+  Snd.siren = () => tones([0, 1, 2].flatMap(i => [[i * 0.5, 660, 0.24, 0.09, 'square'], [i * 0.5 + 0.25, 495, 0.24, 0.09, 'square']]), LOUD);
+  Snd.win = () => tones([[0, 392, 0.5, 0.16], [0.14, 494, 0.5, 0.16], [0.28, 587, 0.5, 0.16], [0.42, 784, 1.4, 0.2], [0.42, 587, 1.4, 0.1], [0.42, 988, 1.4, 0.08]], LOUD);
+  Snd.lose = () => tones([[0, 330, 0.6, 0.16], [0.3, 277, 0.6, 0.16], [0.6, 220, 1.6, 0.18], [0.6, 165, 1.6, 0.12]], LOUD);
 
   // Switches the background track: 'menu', 'match' or null.
   Snd.music = function (which) {
@@ -136,7 +139,7 @@
       const iv = setInterval(() => { old.volume = Math.max(0, old.volume - 0.02); if (old.volume <= 0.01) { old.pause(); clearInterval(iv); } }, 70);
     }
     if (!on || track) return;
-    const [file, vol] = MUSIC[which], a = new Audio((UG.SND_DIR || 'snd/') + file + '.ogg');
+    const [file, loud] = MUSIC[which], vol = loud * LOUD, a = new Audio(src(file));
     a.which = which; a.loop = true; a.volume = 0;
     if (which !== 'war' && place[which]) a.currentTime = place[which];
     track = a;

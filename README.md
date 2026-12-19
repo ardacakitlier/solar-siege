@@ -4,7 +4,7 @@ A pixel-art strategy game about conquering the solar system, playable in the bro
 
 The game is playable in English and Turkish. You play solo against bots.
 
-> Work in progress. Current version: **0.5.1** (black holes anywhere, three distinct missiles, war and alliance news, battle music)
+> Work in progress. Current version: **0.5.2** (black holes anywhere, three distinct missiles, war and alliance news, battle music, sounds picked by ear)
 
 ## How to play
 
@@ -82,5 +82,5 @@ The troop and territory rules follow the open-source browser game [OpenFront](ht
 - **Planet maps:** [Solar System Scope](https://www.solarsystemscope.com/textures/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources). They were projected onto discs, recoloured, shaded and reduced to pixel art. Where a world has no complete map, such as Titan, Triton, Titania, Miranda and Vesta, another world's map stands in for all or part of it.
 - **Icons:** [game-icons.net](https://game-icons.net) by Lorc, Delapouite, Skoll and sbed, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Their backgrounds were removed.
 - **Sounds:** [Kenney](https://kenney.nl) (Sci-Fi Sounds, Interface Sounds and Music Jingles), CC0.
-- **Music:** "Observing The Star" and "Galactic Temple" by yd, and "Space Battle" by MintoDog, from [OpenGameArt](https://opengameart.org), CC0.
+- **Music:** "Observing The Star" and "Galactic Temple" by yd, and "Battle Theme A" by cynicmusic, from [OpenGameArt](https://opengameart.org), CC0.
 - **Font:** [Rubik](https://github.com/googlefonts/rubik), SIL Open Font License (see `css/fonts/OFL.txt`).
