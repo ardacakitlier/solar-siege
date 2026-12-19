@@ -1,79 +1,42 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Uzay Genci</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solar Siege</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<canvas id="game"></canvas>
-<div id="ui">
-  <div id="hud" class="hidden">
-    <div id="top" class="panel">
-      <div id="t-who"></div>
-      <div id="t-speed" class="btns"></div>
-      <div id="t-res"></div>
-    </div>
-    <div id="center-top">
-      <div id="crisis" class="hidden"></div>
-      <div id="breaking" class="hidden"></div>
-      <div id="t-paused" class="hidden" data-t="paused"></div>
-    </div>
-    <div id="toasts"></div>
-    <div id="rank" class="panel"></div>
-    <div id="state" class="panel hidden"></div>
-    <div id="panel" class="panel hidden"></div>
-    <div id="paper" class="hidden"></div>
-    <div id="tabs" class="panel btns"></div>
-    <div id="event" class="hidden"><div id="event-box" class="box"></div></div>
+<canvas id="view"></canvas>
+<div id="shade" class="hidden"></div>
+<div id="hud" class="hidden">
+  <div id="corner">
+    <button data-act="pause-menu">&#8801;</button>
+    <button data-act="help">?</button>
+    <button data-act="lang" id="langBtn">EN</button>
+    <button data-act="pause" id="pauseBtn">&#10074;&#10074;</button>
   </div>
-
-  <div id="scr-main" class="screen">
-    <div class="title-wrap"><canvas id="title-canvas"></canvas><div class="subtitle" data-t="tagline"></div></div>
-    <div class="box menu">
-      <button class="primary" data-act="new" data-t="newGame"></button>
-      <button id="m-cont" data-act="cont" data-t="cont"></button>
-      <button data-act="file" data-t="open"></button>
-      <div class="langrow"><span data-t="language"></span><button data-act="lang tr">TR</button><button data-act="lang en">EN</button></div>
-      <div class="ver" id="m-ver"></div>
-    </div>
-  </div>
-
-  <div id="scr-pick" class="screen hidden">
-    <div class="box" id="pick-left"><h2 data-t="pick"></h2><small class="note" data-t="pickNote"></small><div id="pick-list"></div><button data-act="menu" data-t="back"></button></div>
-    <div class="box" id="pick-info"></div>
-  </div>
-
-  <div id="scr-pause" class="screen dim hidden">
-    <div class="box pause">
-      <h2 data-t="paused"></h2>
-      <button class="primary" data-act="resume" data-t="resume"></button>
-      <div class="btns wide"><button data-act="save" data-t="save"></button><button data-act="export" data-t="exportF"></button></div>
-      <div class="btns wide"><button data-act="file" data-t="open"></button><button id="p-clouds" data-act="clouds"></button></div>
-      <div class="langrow"><span data-t="language"></span><button data-act="lang tr">TR</button><button data-act="lang en">EN</button></div>
-      <button data-act="menu" data-t="mainMenu"></button>
-      <h4 data-t="controls"></h4>
-      <div class="controls" data-t="controlsText"></div>
-    </div>
-  </div>
-
-  <div id="scr-over" class="screen dim hidden">
-    <div class="box over"><h1 data-t="over"></h1><p id="o-why"></p><div id="o-stats"></div><button class="primary" data-act="new" data-t="newGame"></button><button data-act="menu" data-t="mainMenu"></button></div>
-  </div>
-
-  <div id="tooltip" class="hidden"></div>
-  <div id="uitip" class="hidden"></div>
-  <input type="file" id="file-input" accept=".json,application/json" class="hidden">
+  <div id="topbar" class="panel"></div>
+  <div id="rank" class="panel" data-act="board"></div>
+  <div id="board" class="panel hidden"></div>
+  <div id="attacks" class="panel hidden"></div>
+  <div id="info" class="panel hidden"></div>
+  <div id="toasts"></div>
+  <div id="bottombar" class="panel"></div>
 </div>
+<div id="banner" class="panel hidden"></div>
+<div id="bigtext" class="hidden"></div>
+<div id="tip" class="panel hidden"></div>
+<div id="ring" class="hidden"></div>
+<div id="menu" class="hidden"></div>
+<div id="modal" class="hidden"></div>
+<div id="loading">Solar Siege</div>
 <script src="js/util.js"></script>
-<script src="js/data.js"></script>
-<script src="js/lang.js"></script>
 <script src="js/earth-data.js"></script>
 <script src="js/earth.js"></script>
-<script src="js/world.js"></script>
-<script src="js/regions.js"></script>
-<script src="js/sim.js"></script>
+<script src="js/lang.js"></script>
+<script src="js/worlds.js"></script>
+<script src="js/game.js"></script>
 <script src="js/render.js"></script>
 <script src="js/title.js"></script>
 <script src="js/ui.js"></script>
