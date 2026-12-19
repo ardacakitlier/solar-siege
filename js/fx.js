@@ -1,0 +1,267 @@
+'use strict';
+// Movement and effects: a gliding camera, sparks, smoke, trails, living buildings, explosions. Extends Renderer.
+(function (UG) {
+  const FONT = 'Rubik, "Segoe UI", Tahoma, sans-serif';
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const rnd = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const MAXP = 1400;
+
+  Object.assign(UG.Renderer.prototype, {
+    initFx() {
+      this.parts = [];
+      this.flashes = [];
+      this.zt = 0; this.zp = null; this.glide = null; this.vel = null;
+      this.shake = 0;
+      this.last = 0; this.dt = 16;
+    },
+
+    // ---------- camera ----------
+    zoomAt(sx, sy, f) {
+      this.glide = null;
+      this.zt = UG.clamp((this.zt || this.cam.z) * f, this.minZoom(), 14);
+      this.zp = [sx, sy];
+    },
+    glideTo(x, y, z, ms) {
+      const c = this.cam;
+      this.zt = 0; this.vel = null;
+      this.glide = { x0: c.x, y0: c.y, z0: Math.log(c.z), x, y, z: Math.log(z), t: 0, ms: ms || 650 };
+    },
+    stopCam() { this.glide = null; this.zt = 0; this.vel = null; },
+    stepCam(dt) {
+      const c = this.cam, g = this.glide;
+      if (g) {
+        g.t = Math.min(1, g.t + dt / g.ms);
+        const e = ease(g.t), z = Math.exp(g.z0 + (g.z - g.z0) * e);
+        // while zooming, the middle moves so that the target comes in on a straight line
+        const k = Math.abs(g.z - g.z0) < 0.01 ? e : (1 / Math.exp(g.z0) - 1 / z) / (1 / Math.exp(g.z0) - 1 / Math.exp(g.z));
+        c.z = z; c.x = g.x0 + (g.x - g.x0) * k; c.y = g.y0 + (g.y - g.y0) * k;
+        if (g.t >= 1) this.glide = null;
+        return;
+      }
+      if (this.zt && Math.abs(this.zt / c.z - 1) > 0.002) {
+        const [sx, sy] = this.zp, [x, y] = this.toSpace(sx, sy);
+        c.z *= Math.pow(this.zt / c.z, 1 - Math.exp(-dt / 65));
+        c.x = x - (sx - this.cv.width / 2) / c.z;
+        c.y = y - (sy - this.cv.height / 2) / c.z;
+      } else this.zt = 0;
+      if (this.vel) {
+        c.x += this.vel[0] * dt; c.y += this.vel[1] * dt;
+        const k = Math.exp(-dt / 170);
+        this.vel[0] *= k; this.vel[1] *= k;
+        if (Math.hypot(...this.vel) * c.z < 0.01) this.vel = null;
+      }
+      this.clampCam();
+    },
+
+    // ---------- particles ----------
+    // Everything is in space units. glow: adds light instead of covering.
+    emit(x, y, o) {
+      if (this.parts.length >= MAXP) return;
+      this.parts.push({ x, y, vx: o.vx || 0, vy: o.vy || 0, t: 0, life: o.life || 600, s: o.s || 1, grow: o.grow || 0, c: o.c || '#fff', glow: !!o.glow, a: o.a || 1, drag: o.drag || 0, min: o.min || 1 });
+    },
+    burst(x, y, n, o) {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * 6.283, v = rand(0.25, 1) * (o.v || 0.02);
+        this.emit(x, y, Object.assign({}, o, { vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: (o.life || 500) * rand(0.6, 1.2), s: (o.s || 1) * rand(0.6, 1.3), c: Array.isArray(o.c) ? o.c[Math.floor(Math.random() * o.c.length)] : o.c }));
+      }
+    },
+    beginFrame(now) {
+      const dt = this.last ? Math.min(60, now - this.last) : 16;
+      this.last = now; this.dt = dt;
+      for (const p of this.parts) {
+        p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.s += p.grow * dt;
+        if (p.drag) { const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy *= k; }
+      }
+      if (this.parts.length) this.parts = this.parts.filter(p => p.t < p.life && p.s > 0);
+      if (this.shake > 0.05) this.shake *= Math.exp(-dt / 240); else this.shake = 0;
+    },
+    drawParts(ox, oy, z, W, H) {
+      const ctx = this.ctx;
+      for (const glow of [false, true]) {
+        if (glow) ctx.globalCompositeOperation = 'lighter';
+        for (const p of this.parts) {
+          if (p.glow !== glow) continue;
+          const x = ox + p.x * z, y = oy + p.y * z, s = Math.max(p.min, p.s * z);
+          if (x < -s || y < -s || x > W + s || y > H + s) continue;
+          const f = p.t / p.life;
+          ctx.globalAlpha = p.a * (f < 0.12 ? f / 0.12 : 1 - (f - 0.12) / 0.88);
+          ctx.fillStyle = p.c;
+          ctx.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), Math.ceil(s), Math.ceil(s));
+        }
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    },
+
+    // ---------- land changing hands ----------
+    // Called for every tile that just got a new owner.
+    flashTile(t, now) { if (this.flashes.length < 4200) this.flashes.push([t, now + Math.random() * 60]); },
+    drawFlashes(ox, oy, z, W, H, now) {
+      const ctx = this.ctx, S = this.game.sys, LIFE = 520, q = Math.ceil(z) + 0.5;
+      if (!this.flashes.length) return;
+      this.flashes = this.flashes.filter(f => now - f[1] < LIFE);
+      if (z < 0.7) return;
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [t, at] of this.flashes) {
+        const f = Math.max(0, (now - at) / LIFE), [tx, ty] = UG.tileXY(S, t), x = ox + (tx - 0.5) * z, y = oy + (ty - 0.5) * z;
+        if (x < -q || y < -q || x > W || y > H) continue;
+        const o = this.game.owner[t], p = o && this.game.players[o];
+        ctx.globalAlpha = (1 - f) * (1 - f) * (p && p.kind === 'raider' ? 0.28 : 0.62);
+        ctx.fillStyle = f < 0.3 ? '#fff2d0' : p ? p.color : '#888';
+        ctx.fillRect(x, y, q, q);
+        if (p && p.kind !== 'raider' && f < 0.1 && Math.random() < 0.02) this.emit(tx, ty, { vx: rand(-0.006, 0.006), vy: rand(-0.014, -0.004), life: 500, s: 0.7, c: '#ffd27a', glow: true });
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    },
+    // Troop numbers that ride along the front of the human's attacks and the attacks on them.
+    drawFronts(ox, oy, z, W, H, now) {
+      const g = this.game, ctx = this.ctx, me = g.human;
+      if (z < 0.6) return;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      const k = 1 - Math.exp(-this.dt / 260);
+      for (const a of g.attacks) {
+        if (a.dead || a.lt == null || (a.from !== me && a.to !== me)) continue;
+        const [tx, ty] = UG.tileXY(g.sys, a.lt);
+        if (a.rx == null || Math.hypot(a.rx - tx, a.ry - ty) > 160) { a.rx = tx; a.ry = ty; }
+        a.rx += (tx - a.rx) * k; a.ry += (ty - a.ry) * k;
+        const x = ox + a.rx * z, y = oy + a.ry * z, mine = a.from === me, s = 15 + Math.sin(now / 160) * 0.8;
+        if (x < 0 || y < 0 || x > W || y > H) continue;
+        const txt = UG.fmt(a.troops), c = mine ? (a.to ? '#7fd4ff' : '#8ff0b0') : '#ff7a70';
+        ctx.font = `800 ${s.toFixed(1)}px ${FONT}`;
+        const w = ctx.measureText(txt).width, ik = 17 / 512;
+        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(8,8,16,0.9)'; ctx.fillStyle = c;
+        ctx.strokeText(txt, x + 10, y); ctx.fillText(txt, x + 10, y);
+        ctx.save(); ctx.translate(x - w / 2 - 12, y - 9); ctx.scale(ik, ik); ctx.lineWidth = 110; ctx.stroke(this.swords); ctx.fill(this.swords); ctx.restore();
+      }
+      ctx.lineWidth = 1;
+    },
+
+    // ---------- ships ----------
+    // Turns a ship's picture smoothly toward where it is heading.
+    turn(s, a) {
+      if (s.va == null) { s.va = a; return a; }
+      let d = a - s.va;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      s.va += d * Math.min(1, this.dt / 130);
+      return s.va;
+    },
+    // A glowing wake behind a ship, remembered from where it has been.
+    trail(s, x, y, w, color, z, now, len) {
+      const ctx = this.ctx, tr = s.tr || (s.tr = []);
+      if (!s.trAt || now - s.trAt > 45) { s.trAt = now; tr.push([x, y]); if (tr.length > (len || 12)) tr.shift(); }
+      if (tr.length < 2 || z < 0.4) return;
+      const ox = this.ox, oy = this.oy;
+      ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.strokeStyle = color;
+      for (let i = 1; i < tr.length; i++) {
+        const f = i / tr.length, [ax, ay] = tr[i - 1], [bx, by] = i === tr.length - 1 ? [x, y] : tr[i];
+        ctx.globalAlpha = f * f * 0.5; ctx.lineWidth = Math.max(1, w * f);
+        ctx.beginPath(); ctx.moveTo(ox + ax * z, oy + ay * z); ctx.lineTo(ox + bx * z, oy + by * z); ctx.stroke();
+      }
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.lineCap = 'butt'; ctx.lineWidth = 1;
+    },
+    wound(s, x, y) {
+      if (s.hull > s.max * 0.5 || Math.random() > this.dt / 130) return;
+      this.emit(x + rand(-3, 3), y + rand(-3, 3), { vx: rand(-0.004, 0.004), vy: rand(-0.012, -0.004), life: 900, s: 1.6, grow: 0.003, c: Math.random() < 0.3 ? '#ff8a3a' : '#5a5660', a: 0.75 });
+    },
+
+    // ---------- buildings ----------
+    // Pops in when placed, bounces at every new level. Returns the scale to draw it with.
+    popScale(s, now) {
+      if (s.seen == null) { s.seen = this.fresh ? now : now - 9e5; s.seenLv = s.level; }
+      if (s.seenLv !== s.level) { if (s.level > s.seenLv) { s.upAt = now; this.burst(s.x, s.y, 22, { v: 0.03, life: 650, s: 1, c: ['#ffe08a', '#fff', '#8ff0b0'], glow: true, drag: 0.003 }); } s.seenLv = s.level; }
+      let k = 1;
+      const a = (now - s.seen) / 420, b = s.upAt ? (now - s.upAt) / 480 : 2;
+      if (a < 1) k = 1 + Math.sin(a * Math.PI * 1.5) * Math.exp(-a * 2.2) * 0.9 - (1 - Math.min(1, a * 3));
+      if (b < 1) k *= 1 + Math.sin(b * Math.PI) * 0.35;
+      return Math.max(0.05, k);
+    },
+    // What moves on a finished building. x, y: its middle on screen. q: its size there.
+    liven(s, x, y, q, now, color, z) {
+      const ctx = this.ctx, g = this.game, t = now / 1000 + s.id;
+      if (s.upAt && now - s.upAt < 700) { const f = (now - s.upAt) / 700; this.circle(x, y, q * (0.5 + f * 1.1), `rgba(255,224,138,${1 - f})`, 3); }
+      if (s.busy) {
+        if (Math.random() < this.dt / 260) this.emit(s.x + rand(-2, 2), s.y + rand(-2, 2), { vx: rand(-0.01, 0.01), vy: rand(-0.02, -0.005), life: 420, s: 0.6, c: '#ffd27a', glow: true });
+        this.ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2; ctx.setLineDash([q * 0.22, q * 0.16]); ctx.lineDashOffset = -now / 30;
+        ctx.beginPath(); ctx.arc(x, y, q * 0.66, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.lineWidth = 1;
+      }
+      if (!s.level || q < 18) return;
+      switch (s.key) {
+        case 'factory':
+          if (Math.random() < this.dt / 420) this.emit(s.x + rand(-1, 2) * q / 34 / Math.max(1, z) * 3, s.y - q * 0.4 / z, { vx: 0.0035, vy: -0.009, life: 1700, s: q * 0.14 / z, grow: q * 0.00012 / z, c: Math.random() < 0.5 ? '#c9ccd8' : '#9a9eb0', a: 0.6 });
+          break;
+        case 'station': case 'miner':
+          // arms that turn around the hub
+          ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.5, q * 0.07);
+          for (let i = 0; i < 3; i++) { const a = t * 0.9 + i * 2.094; ctx.beginPath(); ctx.arc(x, y, q * 0.62, a, a + 1.1); ctx.stroke(); }
+          ctx.lineWidth = 1;
+          if (s.got && g.tick - s.got < 12 && Math.random() < 0.4) this.burst(s.x, s.y, 3, { v: 0.02, life: 600, s: 0.9, c: ['#ffd86b', '#b3a594'], glow: false });
+          break;
+        case 'mdefense': {
+          const a = t * 2.2, gr = ctx.createConicGradient ? ctx.createConicGradient(a, x, y) : null;
+          if (!gr) break;
+          gr.addColorStop(0, 'rgba(140,235,255,0.75)'); gr.addColorStop(0.22, 'rgba(140,235,255,0)'); gr.addColorStop(1, 'rgba(140,235,255,0)');
+          ctx.strokeStyle = gr; ctx.lineWidth = q * 0.16; ctx.beginPath(); ctx.arc(x, y, q * 0.62, 0, 7); ctx.stroke(); ctx.lineWidth = 1;
+          break;
+        }
+        case 'silo':
+          if (g.ready(s) && now % 1100 < 550) { ctx.globalCompositeOperation = 'lighter'; this.circle(x, y - q * 0.42, q * 0.1, 'rgba(255,90,70,0.9)', 1, null, '#ff5d4a'); ctx.globalCompositeOperation = 'source-over'; }
+          break;
+        case 'colony':
+          for (let i = 0; i < 4; i++) if (Math.sin(t * 1.3 + i * 2.4) > 0.2) { ctx.fillStyle = 'rgba(255,226,140,0.95)'; ctx.fillRect(x + (i - 1.5) * q * 0.15 - 1, y + q * 0.2, 2, 2); }
+          break;
+        case 'defense': { const f = (t * 0.45) % 1; this.circle(x, y, q * (0.5 + f * 0.6), UG.rgbStr(UG.hexToRgb(color), 0.5 * (1 - f)), 2); break; }
+        case 'laser': if (g.tick >= (s.ready || 0)) this.circle(x, y, q * (0.6 + 0.05 * Math.sin(now / 140)), 'rgba(255,90,80,0.8)', 2); break;
+      }
+    },
+
+    // ---------- explosions ----------
+    boom(b, ox, oy, z, now) {
+      const x = ox + b.x * z, y = oy + b.y * z, R = b.r * z, ctx = this.ctx;
+      if (b.at == null) {
+        b.at = now;
+        const near = x > -R * 2 && y > -R * 2 && x < this.cv.width + R * 2 && y < this.cv.height + R * 2;
+        if (near && !b.shield && !b.warp) {
+          const n = Math.round(UG.clamp(b.r * 1.6, 8, 60)), v = 0.012 + b.r * 0.0011;
+          if (b.dust) this.burst(b.x, b.y, 16, { v: 0.016, life: 900, s: 1.8, grow: 0.0015, c: ['#b9ab97', '#8d8272', '#d8ccb6'], a: 0.6, drag: 0.003 });
+          else {
+            this.burst(b.x, b.y, n, { v: v * 1.7, life: b.nuke ? 1500 : 650, s: 0.7 + b.r * 0.03, c: ['#fff3c0', '#ffc24a', '#ff7a2a'], glow: true, drag: 0.0018 });
+            this.burst(b.x, b.y, Math.round(n * 0.7), { v: v * 0.55, life: b.nuke ? 3600 : 1300, s: 1 + b.r * 0.12, grow: 0.0012 + b.r * 0.00006, c: ['#3c3a44', '#55525e', '#2a2830', '#6b5a50'], a: 0.6, drag: 0.0012 });
+          }
+          if (b.nuke) this.shake = Math.max(this.shake, UG.clamp(R * 0.06, 2, 16)); else if (b.r > 11) this.shake = Math.max(this.shake, UG.clamp(R * 0.05, 0, 5));
+        }
+      }
+      const life = b.nuke ? 2600 : b.dust ? 500 : 620, f = (now - b.at) / life;
+      if (f >= 1 || x < -R * 2.5 || y < -R * 2.5 || x > this.cv.width + R * 2.5 || y > this.cv.height + R * 2.5) return;
+      if (b.shield || b.warp) {
+        const c = b.warp ? '190,140,255' : '190,235,255';
+        for (const k of [0, 0.25]) if (f > k) { const q = (f - k) / (1 - k); this.circle(x, y, R * (0.4 + q * 2.4), `rgba(${c},${1 - q})`, 3, null, `rgba(${c},${0.3 * (1 - q)})`); }
+        return;
+      }
+      if (b.dust) { this.circle(x, y, R * (0.5 + f * 2), `rgba(230,215,190,${0.7 * (1 - f)})`, 3); return; }
+      // a wash of light over everything near
+      ctx.globalCompositeOperation = 'lighter';
+      const L = R * (b.nuke ? 2.6 : 2.2), li = (1 - f) * (1 - f), gr = ctx.createRadialGradient(x, y, 0, x, y, L);
+      gr.addColorStop(0, `rgba(255,236,190,${0.95 * li})`); gr.addColorStop(0.3, `rgba(255,150,50,${0.6 * li})`); gr.addColorStop(1, 'rgba(255,70,10,0)');
+      ctx.fillStyle = gr; ctx.fillRect(x - L, y - L, L * 2, L * 2);
+      ctx.globalCompositeOperation = 'source-over';
+      // the fireball: clumps on a coarse grid that swell, redden and go dark
+      const q = Math.max(2, Math.min(9, R / 15)), n = b.nuke ? 90 : 20, up = b.nuke ? f * R * 0.3 : 0;
+      for (let i = 0; i < n; i++) {
+        const a = rnd(i, 1) * 6.283 + f * 0.6, far = Math.sqrt(rnd(i, 2)), grow = 1 - Math.pow(1 - Math.min(1, f * 2.8), 3), d = far * R * grow, age = f * 1.3 - far * 0.2 + rnd(i, 4) * 0.14;
+        const s = R * (0.17 + rnd(i, 3) * 0.2) * (f < 0.18 ? f / 0.18 : 1 - (f - 0.18) * 0.7);
+        if (age > 1 || s < 1) continue;
+        ctx.globalAlpha = Math.max(0, Math.min(1, 1.6 * (1 - age)));
+        ctx.fillStyle = age < 0.14 ? '#fffbe6' : age < 0.28 ? '#ffe07a' : age < 0.44 ? '#ff9a2e' : age < 0.6 ? '#d9481c' : age < 0.78 ? '#5b4038' : '#2f2c36';
+        const px = Math.round((x + Math.cos(a) * d - s / 2) / q) * q, py = Math.round((y + Math.sin(a) * d - s / 2 - up) / q) * q, w = Math.max(q, Math.round(s / q) * q);
+        ctx.fillRect(px, py + q, w, Math.max(q, w - q * 2)); ctx.fillRect(px + q, py, Math.max(q, w - q * 2), w);
+      }
+      ctx.globalAlpha = 1;
+      if (b.nuke && f < 0.13) this.circle(x, y, R * (0.6 + f * 6), 'rgba(255,255,255,0)', 1, null, `rgba(255,255,248,${0.95 * (1 - f / 0.13)})`);
+      const ring = (k, w, c) => { const e = Math.min(1, f * k); if (e < 1) this.circle(x, y, R * (0.3 + (1 - Math.pow(1 - e, 2)) * 1.9), `rgba(${c},${0.85 * (1 - e)})`, w); };
+      ring(2.2, b.nuke ? 7 : 3, '255,240,205');
+      if (b.nuke) ring(1.25, 4, '255,170,90');
+    }
+  });
+})(window.UG);

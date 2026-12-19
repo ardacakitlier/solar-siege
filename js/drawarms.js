@@ -165,19 +165,48 @@
         if (s.dead) continue;
         const x = ox + s.x * z, y = oy + s.y * z, p = g.players[s.owner];
         if (!seen(x, y, 40)) continue;
+        if (s.owner === me || z > 1) { const w = g.sys.worlds[s.w]; ctx.strokeStyle = UG.rgbStr(p.rgb, 0.22); ctx.beginPath(); ctx.arc(ox + w.cx * z, oy + w.cy * z, (w.r + 17) * z, 0, 7); ctx.stroke(); }
         ctx.globalAlpha = s.busy ? 0.45 : 1;
         this.place(sprite('sat', p.color, 0), x, y, s.a + Math.PI / 2, UG.clamp(z * 0.7, 0.8, 2.6));
         ctx.globalAlpha = 1;
         if (!s.busy && s.owner === me && g.tick >= (s.ready || 0)) this.circle(x, y, 4 + Math.sin(now / 200) * 1.5, 'rgba(200,130,255,0.9)', 2);
       }
-      // miners, with their rock in tow on the way home
+      // asteroids that can be mined; golden ones twinkle
+      this.crisp(1);
+      for (const o of g.rocks) {
+        if (o.gone) continue;
+        const [ax, ay] = this.at(o), x = ox + ax * z, y = oy + ay * z, s = o.size * z;
+        if (!seen(x, y, 30)) continue;
+        if (s < 4) { ctx.fillStyle = o.gold ? '#ffd45e' : '#d6c8b2'; ctx.fillRect(x - 1, y - 1, 3, 3); } else this.rock(o.k, o.gold, x, y, s, o.id + now * (o.out ? 0.0006 : 0.00025));
+        if (o.gold && Math.random() < this.dt / 260) this.emit(ax + (Math.random() - 0.5) * o.size, ay + (Math.random() - 0.5) * o.size, { life: 450, s: 0.7, min: 2, c: '#fff0a8', glow: true });
+        if (o.out && z > 0.4 && Math.random() < this.dt / 90) this.emit(ax, ay, { vx: -o.vx * 0.002, vy: -o.vy * 0.002, life: 1500, s: o.size * 0.25, c: '#9db4d8', a: 0.4 });
+      }
+      // miners fly out to a rock, cut it loose and tow it home
       for (const m of g.miners) {
         if (m.dead) continue;
-        const [ax, ay] = this.at(m), x = ox + ax * z, y = oy + ay * z, p = g.players[m.owner], a = Math.atan2(m.ty - m.y, m.tx - m.x);
-        if (!seen(x, y, 30)) continue;
-        if (z < 0.5) { ctx.fillStyle = p.color; ctx.fillRect(x - 1, y - 1, 2, 2); continue; }
-        if (m.back) { const s = UG.clamp(9 * z, 8, 30); this.crisp(1); ctx.drawImage(this.art.rocks, m.rock * 24, 0, 24, 24, x - Math.cos(a) * s * 1.3 - s / 2, y - Math.sin(a) * s * 1.3 - s / 2, s, s); }
-        this.place(sprite('miner', p.color, fr), x, y, a, UG.clamp(z * 0.62, 0.7, 2.2));
+        const [ax, ay] = this.at(m), x = ox + ax * z, y = oy + ay * z, p = g.players[m.owner], mine = m.owner === me, o = m.rock, a = this.turn(m, m.a), k = UG.clamp(z * 0.66, mine ? 1 : 0.7, 2.3);
+        if (mine && z > 0.22) { ctx.strokeStyle = UG.rgbStr(p.rgb, 0.35); ctx.setLineDash([3, 7]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ox + m.tx * z, oy + m.ty * z); ctx.stroke(); ctx.setLineDash([]); }
+        if (!seen(x, y, 60)) continue;
+        if (z < 0.3 && !mine) { ctx.fillStyle = p.color; ctx.fillRect(x - 1, y - 1, 2, 2); continue; }
+        if (m.wait) {
+          const [rx, ry] = this.at(o), X = ox + rx * z, Y = oy + ry * z, f = 0.6 + 0.4 * Math.sin(now / 40);
+          ctx.lineCap = 'round'; ctx.strokeStyle = `rgba(90,235,255,${0.4 * f})`; ctx.lineWidth = 6 * Math.max(0.7, z * 0.4); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y); ctx.stroke();
+          ctx.strokeStyle = '#eaffff'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineWidth = 1;
+          if (Math.random() < 0.6) this.burst(rx, ry, 2, { v: 0.03, life: 420, s: 0.9, c: ['#bff6ff', '#ffd27a', '#b3a594'], glow: true });
+        }
+        if (m.back) {
+          // the rock swings along behind on its cable
+          const gap = o.size * 0.5 + 9, gx = ax - Math.cos(a) * gap, gy = ay - Math.sin(a) * gap;
+          m.lx = m.lx == null ? o.x : m.lx + (gx - m.lx) * Math.min(1, this.dt / 110); m.ly = m.ly == null ? o.y : m.ly + (gy - m.ly) * Math.min(1, this.dt / 110);
+          const slack = Math.hypot(m.lx - ax, m.ly - ay) / (gap * 1.35);
+          if (slack > 1) { m.lx = ax + (m.lx - ax) / slack; m.ly = ay + (m.ly - ay) / slack; }
+          const X = ox + m.lx * z, Y = oy + m.ly * z;
+          ctx.strokeStyle = 'rgba(190,240,255,0.75)'; ctx.lineWidth = Math.max(1, z * 0.4); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y); ctx.stroke(); ctx.lineWidth = 1;
+          this.crisp(1);
+          this.rock(o.k, o.gold, X, Y, Math.max(mine ? 8 : 5, o.size * z), o.id + now * 0.0004);
+        }
+        this.trail(m, ax, ay, 3 * k, '#ffa04a', z, now, 9);
+        this.place(sprite('miner', p.color, fr), x, y, a, k);
       }
       for (const d of g.doom) this.drawDoom(d, ox, oy, z, W, H, now, fr);
       for (const h of g.holes) this.drawHole(h, ox, oy, z, now);
@@ -259,8 +288,8 @@
         this.circle(x, y, (o.key === 'laser' ? 15 : 10) * z, `rgba(${c},${pulse})`, 2.5, null, `rgba(${c},0.15)`);
         return true;
       }
-      if (o.type === 'orbit' || o.type === 'doom') {
-        const w = over(), ok = w && (o.type === 'doom' || h.pw[w.id]), c = o.type === 'doom' ? '255,70,60' : ok ? '110,235,160' : '255,90,90';
+      if (o.type === 'orbit' || o.type === 'doom' || o.type === 'claim') {
+        const w = over(), ok = w && (o.type !== 'orbit' || h.pw[w.id]), c = o.type === 'doom' ? '255,70,60' : ok ? '110,235,160' : '255,90,90';
         if (w) this.circle(ox + w.cx * z, oy + w.cy * z, (w.r + (o.type === 'doom' ? 7 : 17)) * z + 3, `rgba(${c},${pulse})`, 4, o.type === 'doom' ? [14, 8] : null, o.type === 'doom' ? 'rgba(255,50,40,0.14)' : null);
         this.circle(x, y, 9, '#fff', 2);
         return true;

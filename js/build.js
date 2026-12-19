@@ -25,7 +25,8 @@
   UG.DEFENSE_RANGE = 30;
   UG.CONVOY_PAY = 11 * K;
   UG.ALLY_TICKS = 3000;
-  const GAP = 9, MERGE = 15, LANE = 130, EDGE = 16;
+  const GAP = 5, MERGE = 3.5, LANE = 130;
+  UG.LANE = LANE;
   UG.samRange = lv => 60 + lv * 10;
 
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -67,39 +68,49 @@
       }
     },
     // Where a click on tile t would build: { at, up } or { why }. up = the structure that gets a level.
+    // Clicks that are a little off are moved to the closest spot that works.
     plan(p, key, t) {
-      const kind = UG.STRUCT[key];
+      const kind = UG.STRUCT[key], S = this.sys;
       if (!this.unlocked(p, key)) return { why: 'locked' };
+      if (t < 0) return { why: 'not_own' };
+      const w = S.worldOf[t], wd = S.worlds[w], [x, y] = UG.tileXY(S, t), mine = p.own.filter(s => s.w === w);
+      // right on top of one of the same kind: raise its level
+      let up = null, ud = MERGE;
+      if (kind.levels) for (const s of mine) { const d = Math.hypot(s.x - x, s.y - y); if (s.key === key && d <= ud) { ud = d; up = s; } }
+      if (up) return this.canRaise(up) ? { why: this.canRaise(up) } : { at: up.t, up };
       if (kind.one && this.countOf(p, key)) return { why: 'one_only' };
-      if (t < 0 || this.owner[t] !== p.id) return { why: 'not_own' };
-      const S = this.sys, w = S.worldOf[t], [x, y] = UG.tileXY(S, t), here = { x, y };
-      let near = null, nd = Infinity, up = null, ud = Infinity;
-      for (const s of p.own) {
-        if (s.w !== w) continue;
-        const d = dist(s, here);
-        if (d < nd) { nd = d; near = s; }
-        if (s.key === key && d < ud) { ud = d; up = s; }
-      }
-      if (up && ud <= MERGE && kind.levels) {
-        if (up.busy) return { why: 'busy' };
-        if (up.level >= (kind.max || UG.MAX_LEVEL)) return { why: 'max_level' };
-        return { at: up.t, up };
-      }
+      const free = (tx, ty) => { for (const s of mine) if (Math.hypot(s.x - tx, s.y - ty) < GAP) return false; return true; };
+      if (!p.pw[w]) return { why: 'not_own' };
+      let best = -1, bd = Infinity;
       if (kind.edge) {
-        let best = -1, bd = EDGE * EDGE;
-        for (const r of S.worlds[w].rim) {
-          if (this.owner[r] !== p.id || this.structAt.has(r)) continue;
+        for (const r of wd.rim) {
+          if (this.owner[r] !== p.id) continue;
           const [rx, ry] = UG.tileXY(S, r), d = (rx - x) ** 2 + (ry - y) ** 2;
-          if (d < bd) { bd = d; best = r; }
+          if (d < bd && free(rx, ry)) { bd = d; best = r; }
         }
-        if (best < 0) return { why: 'edge' };
-        const [rx, ry] = UG.tileXY(S, best);
-        for (const s of p.own) if (s.w === w && dist(s, { x: rx, y: ry }) < GAP) return { why: 'close' };
-        return { at: best };
+        return best < 0 ? { why: 'edge' } : { at: best };
       }
-      if (near && nd < GAP) return { why: 'close' };
-      return { at: t };
+      if (this.owner[t] === p.id && free(x, y)) return { at: t };
+      const loc = t - wd.base, cx = loc % wd.D, cy = (loc - cx) / wd.D, R = 11;
+      for (let dy = -R; dy <= R; dy++) {
+        for (let dx = -R; dx <= R; dx++) {
+          const d = dx * dx + dy * dy, nx = cx + dx, ny = cy + dy;
+          if (d >= bd || d > R * R || nx < 0 || ny < 0 || nx >= wd.D || ny >= wd.D) continue;
+          const q = wd.base + ny * wd.D + nx;
+          if (this.owner[q] === p.id && free(x + dx, y + dy)) { bd = d; best = q; }
+        }
+      }
+      return best >= 0 ? { at: best } : { why: this.owner[t] === p.id ? 'close' : 'not_own' };
     },
+    // What stops this structure from gaining a level, or null.
+    canRaise(s) {
+      const kind = UG.STRUCT[s.key];
+      if (!kind.levels) return 'no_levels';
+      if (s.busy) return 'busy';
+      return s.level >= (kind.max || UG.MAX_LEVEL) ? 'max_level' : null;
+    },
+    // Takes down one of your own structures. Nothing is paid back.
+    remove(pid, s) { if (s && !s.dead && s.owner === pid) { this.destroyStruct(s); return true; } return false; },
     // Returns the structure, or an error key.
     build(pid, key, t) {
       const p = this.players[pid];
@@ -116,7 +127,7 @@
         this.structs.push(s);
         this.structAt.set(s.t, s);
       }
-      s.busy = s.busyMax = UG.STRUCT[key].time;
+      s.busy = s.busyMax = this.easy(pid) ? 8 : UG.STRUCT[key].time;
       this.recount(p);
       return s;
     },
@@ -140,7 +151,7 @@
       else if (to === me) this.events.push({ k: 'capture', s: s.key, x: q.name });
     },
     ready(s) { let n = 0; for (let i = 0; i < s.level; i++) if ((s.load[i] || 0) <= this.tick) n++; return n; },
-    useCharge(s) { for (let i = 0; i < s.level; i++) if ((s.load[i] || 0) <= this.tick) { s.load[i] = this.tick + 90; return true; } return false; },
+    useCharge(s) { for (let i = 0; i < s.level; i++) if ((s.load[i] || 0) <= this.tick) { s.load[i] = this.tick + (this.easy(s.owner) ? 8 : 90); return true; } return false; },
 
     // ---------- supply lanes ----------
     // Joins colonies, stations and factories of one world into the shortest net; nets without a factory stay idle.
@@ -347,7 +358,8 @@
       for (const [k, w] of want) { const r = n(k) / Math.max(0.01, w); if (w >= 1 && r < bs) { bs = r; best = k; } }
       if (!best || p.credits < this.priceOf(p, best)) return;
       for (let i = 0; i < 6; i++) {
-        const t = this.randomOwn(p, !!(UG.STRUCT[best] && UG.STRUCT[best].edge));
+        const old = UG.STRUCT[best] && UG.STRUCT[best].levels && i < 3 && this.rng.next() < 0.45 ? p.own.filter(s => s.key === best && !this.canRaise(s)) : [];
+        const t = old.length ? this.rng.pick(old).t : this.randomOwn(p, !!(UG.STRUCT[best] && UG.STRUCT[best].edge));
         if (t < 0) continue;
         if (UG.SPACE[best]) { this.buildSpace(p.id, best, this.sys.worldOf[t]); return; }
         if (UG.UNIT[best]) { const [x, y] = UG.tileXY(this.sys, t); this.buyShip(p.id, best, x, y); return; }

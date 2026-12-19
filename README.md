@@ -4,7 +4,7 @@ A pixel-art strategy game about conquering the solar system, playable in the bro
 
 The game is playable in English and Turkish. You play solo against bots.
 
-> Work in progress. Current version: **0.4.0** (late-game tools, disasters and sound)
+> Work in progress. Current version: **0.5.0** (free mode, asteroid mining, building cards and new animations)
 
 ## How to play
 
@@ -14,10 +14,13 @@ Nothing to install. Download the files and double-click `index.html`.
 2. Your troops grow on their own, but more slowly as they near the cap. Use them.
 3. Pick an attack percentage at the bottom, then click a neighbour, or unclaimed land to expand.
 4. Hold land on a planet's edge and click another world to send a dropship there.
-5. Build: a factory links colonies and space stations with lanes, and its convoys pay credits at every stop. Stations also send trade ships and build warships.
+5. Build: a factory links colonies and space stations with lanes, and its convoys pay credits at every stop. Stations also send freighters and build warships. Asteroid miners fetch rocks from the belt, golden ones and strays from deep space included.
 6. Guard your borders with defense posts, stop missiles with missile defense, and launch your own from a silo.
 7. Grow: shields, lasers, a Dyson sphere, a super destroyer, black holes and the planet destroyer open one by one as you take more land.
-8. Make alliances with empires, or break them. Building on an existing structure raises its level.
+8. Make alliances with empires, or break them.
+9. Click one of your buildings to see what it does, what the next level adds, and to upgrade or demolish it.
+
+**Free mode** (chosen in the menu) is for trying things out: everything is open, credits never run out, nothing needs waiting and rivals leave you alone until you say otherwise. Take whole worlds with a click, call meteor showers and solar flares, and speed the match up to 4x.
 
 | Input | Action |
 |---|---|
@@ -41,6 +44,7 @@ Nothing to install. Download the files and double-click `index.html`.
 - [x] 0.2.1: planets made from real maps, new icons, ships and menus
 - [x] 0.3.0: structures, convoys, trade ships, warships, missiles and alliances
 - [x] 0.4.0: ten late-game tools that open as you grow, meteor showers, solar flares, sound and music
+- [x] 0.5.0: free mode, real asteroids to mine, freer building, cards that explain every level, new explosions, trails and camera
 - [ ] A second map: a nearby star system
 
 ## Under the hood
@@ -55,7 +59,8 @@ Plain JavaScript, HTML and CSS. No libraries and no build step.
 | `js/fleet.js` | Warships and missiles |
 | `js/arsenal.js` | The tools that open later, and disasters |
 | `js/render.js` | Drawing space, planets and territories |
-| `js/draw.js`, `js/drawarms.js` | Drawing buildings, ships, weapons and explosions |
+| `js/draw.js`, `js/drawarms.js` | Drawing buildings, ships and weapons |
+| `js/fx.js` | Particles, explosions, trails and camera movement |
 | `js/sound.js` | Sounds and music |
 | `js/ui.js`, `js/main.js` | Screens, panels and input |
 | `js/lang.js` | English and Turkish text |

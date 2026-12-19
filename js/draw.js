@@ -27,16 +27,20 @@
       '.oddbbbdddbbbboo..............',
       '..oddbbbbbooo.................',
       '...ooooooo....................'], flames: [[0, 9], [1, 8], [4, 7], [5, 6]] },
-    trader: { rows: [
-      'ogbcccbcccbllwo',
-      'ogbcccbcccblwwo',
-      '.obcccbcccbboo.',
-      '..oooooooooo...'], flames: [[0, 4], [1, 3]] },
+    // a freighter: four stacks of containers on a flat hull, the bridge in front
+    cargo: { rows: [
+      'ogdddddddddddddblwwo',
+      'og111o222o333o44blwo',
+      'od111o222o333o44bbo.',
+      '.oooooooooooooooooo.'], flames: [[0, 5], [1, 4]] },
     atomic: { rows: ['dbbwwwwwwrro', 'obwwwwwwrro.', 'doooooooo...', 'oo..........'], flames: [[0, 7], [1, 4]] },
     hydrogen: { rows: ['dbbwwwyywwwwrrro', 'dbbwwwyywwwwrrro', 'obwwwwyywwwrrro.', 'ddoooooooooooo..', 'doo.............', 'oo..............'], flames: [[0, 10], [1, 8], [2, 4]] }
   };
   UG.SHIP_ART = ART;
   const MISSILES = ['atomic', 'hydrogen', 'blackhole'];
+  // what the stacks are painted like; a ship keeps its load for the whole trip
+  const LOADS = [['#d8483c', '#e9b23a', '#3f8fd8', '#e8e6df'], ['#e07b2f', '#4aa96c', '#d8483c', '#f0c64a'], ['#3f8fd8', '#e8e6df', '#2fa39a', '#d8483c'], ['#4aa96c', '#e07b2f', '#8a6ad0', '#3f8fd8']];
+  for (const k in LOADS) ART['cargo' + k] = Object.assign({}, ART.cargo, { load: LOADS[k] });
   const cache = {};
   UG.shipSprite = sprite;
   function sprite(key, color, frame) {
@@ -47,6 +51,7 @@
     const tone = (k, w) => UG.rgbStr(c0.map(v => Math.round(Math.min(255, v * k + 255 * w))));
     const missile = MISSILES.includes(key);
     const col = { o: '#0b0c14', b: missile ? '#8a93a8' : tone(0.85, 0), l: tone(0.75, 0.32), d: missile ? '#4a5266' : tone(0.48, 0), w: missile ? '#e9edf7' : '#c9f4ff', g: '#8d95ad', c: '#c79a56', r: '#e23b30', y: '#ffc94d', v: '#9a55ff' };
+    if (a.load) a.load.forEach((q, i) => { col[i + 1] = q; });
     a.rows.forEach((row, r) => {
       for (let i = 0; i < L; i++) {
         if (!col[row[i]]) continue;
@@ -114,9 +119,6 @@
     return (cache[id] = c);
   }
 
-  // Cheap repeatable noise for explosions.
-  const rnd = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
-
   Object.assign(UG.Renderer.prototype, {
     place(im, x, y, a, k) {
       const ctx = this.ctx;
@@ -137,7 +139,7 @@
       ctx.lineWidth = 1;
     },
 
-    drawGround(ox, oy, z, W, H) {
+    drawGround(ox, oy, z, W, H, now) {
       const ctx = this.ctx, g = this.game;
       const seen = (x, y, m) => x > -m && y > -m && x < W + m && y < H + m;
       if (z < 0.34) {
@@ -166,15 +168,25 @@
           }
         }
         ctx.lineWidth = 1;
-        const q = Math.max(4, z * 2.3);
+        // where something `back` tiles behind the convoy's head is, also round corners and past the last stop
+        const spot = (c, back) => {
+          let i = c.i, d = c.d - back;
+          while (d < 0 && i > 0) { i--; d += Math.abs(c.path[i + 1].x - c.path[i].x) + Math.abs(c.path[i + 1].y - c.path[i].y); }
+          const a = c.path[i], b = c.path[i + 1] || a, lx = Math.abs(b.x - a.x), ly = Math.abs(b.y - a.y), sx = Math.sign(b.x - a.x), sy = Math.sign(b.y - a.y);
+          d = Math.max(0, d);
+          return d < lx ? [a.x + sx * d, a.y, sx > 0 ? 0 : Math.PI] : [b.x, a.y + sy * Math.min(ly, d - lx), sy > 0 ? Math.PI / 2 : -Math.PI / 2];
+        };
+        const u = UG.clamp(z * 0.42, 0.9, 2.6);
         for (const c of g.convoys) {
-          const [ax, ay] = this.at(c), x = ox + ax * z, y = oy + ay * z;
-          if (c.dead || !seen(x, y, 10)) continue;
-          const b = c.path[c.i + 1] || c.path[c.i], a = c.path[c.i], flat = Math.abs(y - (oy + a.y * z)) < 0.5 && Math.abs(b.x - a.x) > 1;
-          const dx = flat ? Math.sign(b.x - a.x) : 0, dy = flat ? 0 : Math.sign(b.y - a.y);
-          for (let i = 0; i < 3; i++) {
-            ctx.fillStyle = '#14101f'; ctx.fillRect(x - dx * i * q * 1.1 - q / 2, y - dy * i * q * 1.1 - q / 2, q, q);
-            ctx.fillStyle = i ? '#e8c987' : g.players[c.owner].color; ctx.fillRect(x - dx * i * q * 1.1 - q / 2 + 1, y - dy * i * q * 1.1 - q / 2 + 1, q - 2, q - 2);
+          if (c.dead || !seen(ox + c.x * z, oy + c.y * z, 40)) continue;
+          const back = 1.9 * (1 - this.alpha), color = g.players[c.owner].color;
+          for (let i = 2; i >= 0; i--) {
+            const [px, py, a] = spot(c, back + i * Math.max(3.1, 7.6 * u / z));
+            ctx.save(); ctx.translate(ox + px * z, oy + py * z); ctx.rotate(a); ctx.scale(u, u);
+            ctx.fillStyle = '#0d0b14'; ctx.fillRect(-4, -2.8, 8, 5.6);
+            if (i) { ctx.fillStyle = ['', '#d8a24a', '#c9564a'][i]; ctx.fillRect(-3.2, -2, 6.4, 4); ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(-3.2, -2, 6.4, 1); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(-0.4, -2, 0.8, 4); }
+            else { ctx.fillStyle = color; ctx.fillRect(-3.2, -2, 6.4, 4); ctx.fillStyle = '#c9f4ff'; ctx.fillRect(0.9, -1.4, 1.5, 2.8); ctx.fillStyle = '#fff6c2'; ctx.fillRect(3.2, -1.9, 1.1, 1); ctx.fillRect(3.2, 0.9, 1.1, 1); }
+            ctx.restore();
           }
         }
       }
@@ -186,7 +198,12 @@
         if (!seen(x, y, 40)) continue;
         const p = g.players[s.owner], im = badge(s.key, p.color, size, !s.level);
         ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(im, x - size / 2, y - size / 2, size, size);
+        const k = this.popScale(s, now), q = size * k, gone = this.hidden === s ? 0.4 : 1;
+        ctx.globalAlpha = gone;
+        ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.ellipse(x, y + q * 0.5, q * 0.44, q * 0.13, 0, 0, 7); ctx.fill();
+        ctx.drawImage(im, x - q / 2, y - q / 2, q, q);
+        ctx.globalAlpha = 1;
+        this.liven(s, x, y, q, now, p.color, z);
         if (s.busy) {
           const f = 1 - s.busy / s.busyMax, w = size * 1.05, bh = Math.max(3, size * 0.16);
           ctx.fillStyle = '#07080e'; ctx.fillRect(x - w / 2 - 1, y + size * 0.52, w + 2, bh + 2);
@@ -211,7 +228,15 @@
         if (mine && z > 0.25) { ctx.strokeStyle = UG.rgbStr(g.players[s.owner].rgb, 0.28); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke(); }
         if (!seen(x, y, 20)) continue;
         if (z < 0.5) { ctx.fillStyle = g.players[s.owner].color; ctx.fillRect(x - 1, y - 1, 2, 2); continue; }
-        this.place(sprite('trader', g.players[s.owner].color, fr), x, y, Math.atan2(ty - y, tx - x), UG.clamp(z * 0.62, 0.7, 2.2));
+        const a = Math.atan2(ty - y, tx - x), k = UG.clamp(z * 0.58, 0.7, 2.1);
+        if (z > 0.8) {
+          // a soft streak of engine light
+          const L = 26 * k, gr = ctx.createLinearGradient(x - Math.cos(a) * 10 * k, y - Math.sin(a) * 10 * k, x - Math.cos(a) * (10 * k + L), y - Math.sin(a) * (10 * k + L));
+          gr.addColorStop(0, 'rgba(255,170,80,0.5)'); gr.addColorStop(1, 'rgba(255,120,40,0)');
+          ctx.strokeStyle = gr; ctx.lineWidth = 3.4 * k; ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * 10 * k, y - Math.sin(a) * 10 * k); ctx.lineTo(x - Math.cos(a) * (10 * k + L), y - Math.sin(a) * (10 * k + L)); ctx.stroke(); ctx.lineWidth = 1;
+        }
+        this.place(sprite('cargo' + s.id % 4, g.players[s.owner].color, fr), x, y, a, k);
+        if ((now / 500 + s.id * 0.37) % 1 < 0.14) { ctx.fillStyle = '#ff5d5d'; ctx.fillRect(x - 1, y - 1, 2 * Math.max(1, k), 2 * Math.max(1, k)); }
       }
       // warships
       for (const s of g.fleet) {
@@ -223,7 +248,9 @@
         }
         if (!seen(x, y, 60)) continue;
         const k = s.key === 'drone' ? UG.clamp(z * 0.6, 0.6, 2) : UG.clamp(z * 0.72, mine ? 1 : 0.55, 2.6), big = { destroyer: 17, barge: 15, superd: 26, drone: 5 }[s.key] || 12;
-        this.place(sprite(s.key, g.players[s.owner].color, fr), x, y, s.a, k);
+        this.trail(s, ax, ay, (s.key === 'drone' ? 2 : big * 0.42) * k, '#ff8a3a', z, now, s.key === 'drone' ? 8 : 14);
+        this.wound(s, ax, ay);
+        this.place(sprite(s.key, g.players[s.owner].color, fr), x, y, this.turn(s, s.a), k);
         if (sel) this.circle(x, y, big * k + 8, '#6ee1ff', 2);
         if (mine || s.hull < s.max) {
           const w = big * 1.9 * k;
@@ -284,40 +311,14 @@
       ctx.globalAlpha = 1; ctx.lineWidth = 1;
     },
 
-    // Flash, fireball, then puffs of smoke. Everything snaps to a coarse grid to stay pixelated.
-    boom(b, ox, oy, z, now) {
-      if (b.at == null) b.at = now;
-      const ctx = this.ctx, f = (now - b.at) / (b.nuke ? 2600 : 700);
-      if (f >= 1) return;
-      const x = ox + b.x * z, y = oy + b.y * z, R = b.r * z, q = Math.max(2, Math.min(10, R / 14));
-      if (x < -R * 2 || y < -R * 2 || x > this.cv.width + R * 2 || y > this.cv.height + R * 2) return;
-      if (b.shield || b.warp) {
-        const c = b.warp ? '190,140,255' : '190,235,255';
-        this.circle(x, y, R * (0.5 + f * 2), `rgba(${c},${1 - f})`, 3, null, `rgba(${c},${0.35 * (1 - f)})`);
-        return;
-      }
-      const n = b.nuke ? 70 : 22;
-      for (let i = 0; i < n; i++) {
-        const a = rnd(i, 1) * Math.PI * 2, far = Math.sqrt(rnd(i, 2)), grow = 1 - Math.pow(1 - Math.min(1, f * 2.6), 3), d = far * R * 1.05 * grow, age = f * 1.25 - far * 0.18 + rnd(i, 4) * 0.12;
-        const s = R * (0.16 + rnd(i, 3) * 0.2) * (f < 0.2 ? f * 5 : 1 - (f - 0.2) * 0.8);
-        if (age > 1 || s < 1) continue;
-        ctx.globalAlpha = Math.max(0, Math.min(1, 1.5 * (1 - age)));
-        ctx.fillStyle = age < 0.12 ? '#fffbe6' : age < 0.26 ? '#ffe07a' : age < 0.42 ? '#ff9a2e' : age < 0.58 ? '#d9481c' : age < 0.75 ? '#5b4a48' : '#34323c';
-        const px = Math.round((x + Math.cos(a) * d - s / 2) / q) * q, py = Math.round((y + Math.sin(a) * d - s / 2 - (b.nuke ? f * R * 0.22 : 0)) / q) * q, w = Math.max(q, Math.round(s / q) * q);
-        ctx.fillRect(px, py + q, w, Math.max(q, w - q * 2)); ctx.fillRect(px + q, py, Math.max(q, w - q * 2), w);
-      }
-      ctx.globalAlpha = 1;
-      if (b.nuke && f < 0.16) this.circle(x, y, R * (0.5 + f * 4), 'rgba(255,255,255,0)', 1, null, `rgba(255,255,245,${0.85 * (1 - f / 0.16)})`);
-      if (f < 0.5) this.circle(x, y, R * (0.4 + f * 2.2), `rgba(255,230,170,${0.8 * (1 - f * 2)})`, b.nuke ? 4 : 2);
-    },
-
     // The tool in hand: a ghost building, a ship order or a missile target.
     drawTool(ox, oy, z, now) {
       const o = this.tool, g = this.game, ctx = this.ctx;
       if (this.ping && now - this.ping.at < 900) {
         const f = (now - this.ping.at) / 900, x = ox + this.ping.x * z, y = oy + this.ping.y * z;
-        this.circle(x, y, 8 + f * 26, `rgba(110,225,255,${1 - f})`, 3);
-        this.circle(x, y, 3, `rgba(110,225,255,${1 - f})`, 2);
+        const c = this.ping.c || '110,225,255', e = 1 - (1 - f) * (1 - f);
+        this.circle(x, y, 6 + e * 30, `rgba(${c},${1 - f})`, 3);
+        this.circle(x, y, 3 + e * 14, `rgba(${c},${0.7 * (1 - f)})`, 2, null, `rgba(${c},${0.25 * (1 - f)})`);
       }
       const rangeOf = s => (s.key === 'defense' ? UG.DEFENSE_RANGE : s.key === 'mdefense' ? UG.samRange(Math.max(1, s.level)) : s.key === 'shield' ? UG.shieldRange(Math.max(1, s.level)) : 0);
       const h = g.players[g.human];

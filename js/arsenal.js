@@ -23,7 +23,7 @@
   UG.BARGE_RANGE = 60;
   UG.BELT_R = 790;
   UG.shieldRange = lv => 45 + lv * 15;
-  const BELT_MAX = 60, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const ROCKS = 46, WANDER = 7, OUT = 1950, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
   Object.assign(UG.Game.prototype, {
     initArsenal() {
@@ -34,12 +34,29 @@
       this.doom = [];
       this.beams = [];
       this.cracks = new Map();
-      this.belt = BELT_MAX;
+      this.rocks = [];
+      for (let i = 0; i < ROCKS; i++) this.addRock(false);
       this.disaster = null;
       this.nextDisaster = 0;
       this.bigNext = 0;
     },
-    unlocked(p, key) { return !UG.UNLOCK[key] || p.peak >= UG.UNLOCK[key]; },
+    // Free mode: the human never waits, never runs out, and opens everything.
+    easy(pid) { return this.free && pid === this.human; },
+    callDisaster(k) {
+      if (this.disaster) return false;
+      const h = this.human;
+      this.disaster = k === 'meteor' ? { k, at: this.tick + 30, left: 12, aim: [h, h] } : { k, at: this.tick + 30, left: 50 };
+      this.events.push({ k: 'disaster', n: k });
+      return true;
+    },
+    // Hands a whole world to the human, buildings and all.
+    giveWorld(w) {
+      const wd = this.sys.worlds[w], h = this.human, said = this.events.length;
+      for (let i = 0; i < wd.D * wd.D; i++) { const t = wd.base + i; if (this.sys.solid[t] && this.owner[t] !== h) this.setOwner(t, h); }
+      this.events.length = said; // a gift needs no list of who was pushed out
+      this.players[h].troops = this.cap(this.players[h]);
+    },
+    unlocked(p, key) { return this.easy(p.id) || !UG.UNLOCK[key] || p.peak >= UG.UNLOCK[key]; },
     grow(p) {
       const before = p.peak, now = this.share(p);
       if (now <= before) return;
@@ -75,7 +92,7 @@
       const S = this.sys, [tx, ty] = UG.tileXY(S, t), w = S.worldOf[t], wd = S.worlds[w];
       if (Math.hypot(g.x - tx, g.y - ty) > UG.LASER[key].range) return 'range';
       if (o && this.allied(pid, o)) this.breakAlly(pid, o);
-      g.ready = this.tick + UG.LASER[key].reload;
+      g.ready = this.tick + (this.easy(pid) ? 8 : UG.LASER[key].reload);
       const spots = key === 'orbital' ? [[0, 0, 10]] : [[0, 0, 4]];
       if (key === 'laser') for (let i = 0; i < 6; i++) { const a = this.rng.next() * 6.28, d = 6 + this.rng.next() * 9; spots.push([Math.cos(a) * d, Math.sin(a) * d, 3]); }
       for (const [dx, dy, r] of spots) {
@@ -100,7 +117,7 @@
       const price = this.priceOf(p, key);
       if (p.credits < price) return 'poor';
       p.credits -= price;
-      const o = { id: this.nextId++, key, owner: pid, w, a: this.rng.next() * 6.28, x: 0, y: 0, busy: d.time, busyMax: d.time, hull: d.hull || 1, max: d.hull || 1, dead: false };
+      const o = { id: this.nextId++, key, owner: pid, w, a: this.rng.next() * 6.28, x: 0, y: 0, busy: this.easy(pid) ? 8 : d.time, busyMax: this.easy(pid) ? 8 : d.time, hull: d.hull || 1, max: d.hull || 1, dead: false };
       (key === 'orbital' ? this.sats : this.dysons).push(o);
       this.moveSpace();
       return o;
@@ -139,31 +156,73 @@
       if (p.credits < price) return 'poor';
       p.credits -= price;
       p.troops = Math.min(cap, p.troops + cap * 0.2);
-      p.reinf = this.tick + 300;
+      p.reinf = this.tick + (this.easy(pid) ? 5 : 300);
       return p;
     },
 
-    // ---------- asteroid miners ----------
+    // ---------- asteroids and miners ----------
+    // out: a wanderer from beyond the map, worth more. near: an angle in the belt to appear at.
+    addRock(out, near) {
+      const r = this.rng, a = near == null ? r.next() * 6.283 : near + (r.next() - 0.5) * 0.5;
+      const o = { id: this.nextId++, x: 0, y: 0, vx: 0, vy: 0, a, d: UG.BELT_R + (r.next() - 0.5) * 90, out, k: r.int(8), size: 8 + r.next() * 5, gold: r.next() < (out ? 0.35 : 0.06), by: 0, gone: false };
+      if (out) {
+        // in from the dark on a line that passes somewhere near the middle
+        const to = r.next() * 6.283, q = 250 + r.next() * 1000, v = 1.1 + r.next() * 1.1;
+        o.x = Math.cos(a) * OUT; o.y = Math.sin(a) * OUT; o.size += 4;
+        const dx = Math.cos(to) * q - o.x, dy = Math.sin(to) * q - o.y, l = Math.hypot(dx, dy);
+        o.vx = dx / l * v; o.vy = dy / l * v;
+      } else { o.x = Math.cos(a) * o.d; o.y = Math.sin(a) * o.d; }
+      o.value = UG.MINER_PAY * (o.gold ? 4 : 1) * (out ? 1.5 : 1);
+      this.rocks.push(o);
+      return o;
+    },
+    stepRocks() {
+      let belt = 0, out = 0;
+      for (const o of this.rocks) {
+        if (o.out) { out++; o.x += o.vx; o.y += o.vy; if (!o.by && Math.hypot(o.x, o.y) > OUT + 20) o.gone = true; } else { belt++; o.a += 0.0004; o.x = Math.cos(o.a) * o.d; o.y = Math.sin(o.a) * o.d; }
+      }
+      if (this.tick % 12 === 0 && belt < ROCKS) this.addRock(false);
+      if (this.tick % 70 === 0 && out < WANDER) this.addRock(true);
+      if (this.tick % 10 === 0) this.rocks = this.rocks.filter(o => !o.gone);
+    },
+    // The closest free rock, with richer ones counted as closer. If others took them all, one turns up in the belt.
+    findRock(s) {
+      let best = null, bs = Infinity;
+      for (const o of this.rocks) {
+        if (o.by || o.gone) continue;
+        const v = dist(s, o) / Math.sqrt(o.value / UG.MINER_PAY);
+        if (v < bs) { bs = v; best = o; }
+      }
+      return best || this.addRock(false, Math.atan2(s.y, s.x));
+    },
     sendMiner(s) {
       let n = 0;
       for (const m of this.miners) if (!m.dead && m.owner === s.owner) n++;
-      if (this.belt < 1 || n >= 12) return;
-      this.belt--;
-      const a = Math.atan2(s.y, s.x) + (this.rng.next() - 0.5) * 0.7, r = UG.BELT_R + (this.rng.next() - 0.5) * 60;
-      this.miners.push({ id: this.nextId++, owner: s.owner, home: s, x: s.x, y: s.y, tx: Math.cos(a) * r, ty: Math.sin(a) * r, back: false, wait: 0, value: 5 * K, rock: this.rng.int(8), dead: false });
+      if (n >= 14) return;
+      const o = this.findRock(s);
+      o.by = this.nextId;
+      this.miners.push({ id: this.nextId++, owner: s.owner, home: s, x: s.x, y: s.y, a: 0, tx: o.x, ty: o.y, rock: o, back: false, wait: 0, value: 5 * K, dead: false });
     },
     stepMiners() {
-      if (this.tick % 25 === 0 && this.belt < BELT_MAX) this.belt++;
+      this.stepRocks();
       for (const m of this.miners) {
-        if (m.dead) continue;
-        if (m.home.dead || m.home.owner !== m.owner) { m.dead = true; continue; }
-        if (m.wait) { if (!--m.wait) { m.back = true; m.value = UG.MINER_PAY; m.tx = m.home.x; m.ty = m.home.y; } continue; }
-        const dx = m.tx - m.x, dy = m.ty - m.y, d = Math.hypot(dx, dy), v = m.back ? 4.5 : 6;
-        if (d > v) { m.x += dx / d * v; m.y += dy / d * v; continue; }
-        if (!m.back) { m.wait = 20; continue; }
+        if (m.dead) { if (!m.back && m.rock.by === m.id) m.rock.by = 0; continue; }
+        if (m.home.dead || m.home.owner !== m.owner) { m.dead = true; if (!m.back) m.rock.by = 0; continue; }
+        if (m.wait) {
+          // latched on: drifts along with the rock while cutting it loose
+          m.x = m.rock.x + m.gx; m.y = m.rock.y + m.gy;
+          if (++m.wait > 20) { m.back = true; m.value = m.rock.value; m.rock.gone = true; m.wait = 0; }
+          continue;
+        }
+        if (!m.back) { m.tx = m.rock.x; m.ty = m.rock.y; } else { m.tx = m.home.x; m.ty = m.home.y; }
+        const dx = m.tx - m.x, dy = m.ty - m.y, d = Math.hypot(dx, dy), v = m.back ? 4.5 : 6, stop = m.back ? v : 11;
+        m.a = Math.atan2(dy, dx);
+        if (d > stop) { m.x += dx / d * Math.min(v, d - stop + 0.5); m.y += dy / d * Math.min(v, d - stop + 0.5); continue; }
+        if (!m.back) { m.wait = 1; m.gx = m.x - m.rock.x; m.gy = m.y - m.rock.y; continue; }
         m.dead = true;
         this.pay(this.players[m.owner], m.value);
-        if (m.owner === this.human) this.floats.push({ x: m.x, y: m.y, n: m.value, t: this.tick });
+        m.home.got = this.tick;
+        if (m.owner === this.human) this.floats.push({ x: m.x, y: m.y, n: m.value, t: this.tick, gold: m.rock.gold });
       }
       if (this.tick % 10 === 0) this.miners = this.miners.filter(m => !m.dead);
     },
@@ -203,7 +262,7 @@
       const p = this.players[pid], st = this.stationsOf(p), wd = this.sys.worlds[w];
       if (!this.unlocked(p, 'pdest')) return 'locked';
       if (!st.length) return 'need_station';
-      if (this.doom.some(d => !d.dead && d.owner === pid)) return 'one_only';
+      if (!this.easy(pid) && this.doom.some(d => !d.dead && d.owner === pid)) return 'one_only';
       const price = this.priceOf(p, 'pdest');
       if (p.credits < price) return 'poor';
       p.credits -= price;
@@ -225,7 +284,7 @@
           continue;
         }
         const age = this.tick - d.t0;
-        if (d.state === 'charge') { if (age >= 120) { d.state = 'fire'; d.t0 = this.tick; this.events.push({ k: 'doomFire', w: d.w }); } continue; }
+        if (d.state === 'charge') { if (age >= (this.easy(d.owner) ? 40 : 120)) { d.state = 'fire'; d.t0 = this.tick; this.events.push({ k: 'doomFire', w: d.w }); } continue; }
         // 120 warheads in six seconds; only shielded land is spared
         if (age < 60) {
           const r = Math.max(3, Math.round(wd.r * 0.11));
@@ -244,6 +303,7 @@
 
     // ---------- disasters ----------
     stepDisaster() {
+      if (this.free && !this.disaster) return; // in free mode they come at the push of a button
       const gap = { relaxed: 2600, standard: 2000, brutal: 1500 }[this.opt.difficulty] || 2000, D = this.disaster;
       if (!this.nextDisaster) this.nextDisaster = this.protectEnd + gap * 0.6;
       if (!D) {

@@ -5,7 +5,8 @@
   const UI = UG.UI, t = UG.t;
   const app = UG.app = {
     game: null, ren: null, mode: 'menu', pct: 0.25, paused: false, modal: null,
-    opts: { difficulty: UG.store.get('solarsiege.diff') || 'standard', name: UG.store.get('solarsiege.name') || '' },
+    opts: { difficulty: UG.store.get('solarsiege.diff') || 'standard', name: UG.store.get('solarsiege.name') || '', free: UG.store.get('solarsiege.free') === '1' },
+    speed: 1, card: null, cardSure: false,
     deployAt: 0, contactsW: null, rim: 0, infoId: 0, boardOpen: false, ringTile: -1, mouse: null, wasProt: false, tool: null, slotHover: null
   };
   if (!UG.DIFF[app.opts.difficulty]) app.opts.difficulty = 'standard';
@@ -42,12 +43,14 @@
     if (inp) app.opts.name = inp.value.trim().slice(0, 18);
     UG.store.set('solarsiege.name', app.opts.name);
     UG.store.set('solarsiege.diff', app.opts.difficulty);
-    app.game = new UG.Game({ system: sys, difficulty: app.opts.difficulty, seed: (Date.now() % 1000000007) | 0 });
+    UG.store.set('solarsiege.free', app.opts.free ? '1' : '0');
+    app.game = new UG.Game({ system: sys, difficulty: app.opts.difficulty, free: app.opts.free, seed: (Date.now() % 1000000007) | 0 });
     app.ren.setGame(app.game);
     app.ren.labels = true;
     app.ren.marker = -1;
     app.ren.fitAll();
-    Object.assign(app, { mode: 'game', deployAt: 0, pct: 0.25, paused: false, infoId: 0, boardOpen: false, contactsW: null, rim: 0, wasProt: false, slotHover: null });
+    Object.assign(app, { mode: 'game', deployAt: 0, pct: 0.25, paused: false, infoId: 0, boardOpen: false, contactsW: null, rim: 0, wasProt: false, slotHover: null, speed: 1, card: null });
+    show('free', false); show('bcard', false);
     setTool(null);
     app.ren.selected.clear();
     UI.reset();
@@ -60,13 +63,14 @@
   function begin() {
     const g = app.game;
     g.start();
+    if (g.free) g.giveWorld(g.sys.worldOf[app.ren.marker]);
     app.deployAt = 0;
     app.ren.marker = -1;
-    app.wasProt = true;
+    app.wasProt = !g.free;
     UI.banner(null);
     show('hud', true);
     UI.hud();
-    UI.bigtext(t('war_t'), t('war_d'), 2600);
+    UI.bigtext(t(g.free ? 'fr_t' : 'war_t'), t(g.free ? 'm_free_d' : 'war_d'), g.free ? 4200 : 2600);
     scan();
   }
 
@@ -92,22 +96,24 @@
         else UI.banner(`<div class="count">${left}</div><div><b>${t('deploy_t', { n: left })}</b><small>${t('deploy_d')}</small></div>`);
       }
       if (g.phase === 'play' && !app.paused && app.modal !== 'pause' && app.modal !== 'help') {
-        acc += dt;
+        acc += dt * app.speed;
         let n = 0;
-        while (acc >= 100 && n < 6) {
+        while (acc >= 100 && n < 6 * app.speed) {
           app.ren.keep();
           g.step();
           acc -= 100;
           n++;
           if (g.tick % 5 === 0) scan();
         }
-        if (n === 6) acc = 0;
+        if (n >= 6 * app.speed) acc = 0;
         if (app.wasProt && !g.protectedNow()) { app.wasProt = false; UI.toast(t('e_protect_over'), 'bad'); }
       }
       if (g.events.length) {
         const evs = g.events.splice(0);
         for (const e of evs) UI.event(e);
       }
+      if (!down) app.ren.stepCam(dt);
+      if (app.card) UI.placeCard();
       if (g.phase !== 'spawn') UG.Snd.scan(g, app.ren);
       if (now - hudT > 200 && g.phase !== 'spawn') {
         hudT = now;
@@ -128,7 +134,7 @@
 
   // ---------- input ----------
   const cv = $('view');
-  let down = null;
+  let down = null, flick = null;
   function hover(move) {
     if (!app.mouse || app.mode !== 'game') return;
     const tt = app.ren.tileAt(app.mouse[0], app.mouse[1]);
@@ -146,6 +152,8 @@
   cv.addEventListener('pointerdown', e => {
     UI.closeRing();
     if (e.button !== 0) return;
+    app.ren.stopCam();
+    flick = null;
     down = { x: e.clientX, y: e.clientY, moved: false, cx: app.ren.cam.x, cy: app.ren.cam.y };
     cv.setPointerCapture(e.pointerId);
   });
@@ -156,14 +164,18 @@
       if (!down.moved && dx * dx + dy * dy > 30) down.moved = true;
       if (down.moved) {
         const c = app.ren.cam;
-        c.x = down.cx - dx / c.z;
-        c.y = down.cy - dy / c.z;
+        const nx = down.cx - dx / c.z, ny = down.cy - dy / c.z, tm = performance.now();
+        // remember the speed of the hand, so the map coasts a little after letting go
+        if (flick) { const q = Math.max(1, tm - flick.t), k = Math.min(1, q / 50); flick.vx += ((nx - c.x) / q - flick.vx) * k; flick.vy += ((ny - c.y) / q - flick.vy) * k; flick.t = tm; } else flick = { vx: 0, vy: 0, t: tm };
+        c.x = nx;
+        c.y = ny;
         app.ren.clampCam();
       }
     }
     hover(true);
   });
   cv.addEventListener('pointerup', e => {
+    if (down && down.moved && flick && performance.now() - flick.t < 60) app.ren.vel = [flick.vx, flick.vy];
     if (down && !down.moved && e.button === 0) click(e.clientX, e.clientY, e.shiftKey);
     down = null;
   });
@@ -204,6 +216,12 @@
     const hit = shipAt(x, y), sel = app.ren.selected;
     if (hit) { if (sel.has(hit.id)) sel.delete(hit.id); else sel.add(hit.id); UI.hud(); return; }
     if (sel.size) { orderShips([...sel], x, y); return; }
+    // a click on one of your own buildings opens its card
+    const [cx, cy] = app.ren.toSpace(x, y), reach = Math.max(3.5, 16 / app.ren.cam.z);
+    let b = null, bd = reach;
+    for (const s of g.players[g.human].own) { const d = Math.hypot(s.x - cx, s.y - cy); if (d < bd) { bd = d; b = s; } }
+    if (b) { UG.Snd.play('click'); UI.openCard(b); return; }
+    UI.closeCard();
     if (tt >= 0) act(tt, 'auto');
   }
 
@@ -211,7 +229,7 @@
   function setTool(key) {
     if (!key || (app.tool && app.tool.key === key)) app.tool = null;
     else app.tool = { type: UI.toolType(key), key, lock: -1, x: null, y: null, plan: null };
-    if (app.ren) { app.ren.tool = app.tool; if (app.tool) app.ren.selected.clear(); }
+    if (app.ren) { app.ren.tool = app.tool; if (app.tool) { app.ren.selected.clear(); UI.closeCard(); } }
     if (app.mode === 'game' && app.game.phase === 'play') { UI.hideTip(); UI.hud(); }
   }
   function pickTool(key) {
@@ -223,7 +241,7 @@
     UG.Snd.play(app.tool && app.tool.key === key ? 'cancel' : 'tool');
     setTool(key);
     // the sphere goes around the sun, so bring the sun into view
-    if (app.tool && app.tool.type === 'sun') { const c = app.ren.cam; c.x = 0; c.y = 0; c.z = Math.min(cv.width, cv.height) / 620; }
+    if (app.tool && app.tool.type === 'sun') app.ren.glideTo(0, 0, Math.min(cv.width, cv.height) / 620);
   }
   function useTool(tt, x, y, shift) {
     const g = app.game, o = app.tool, [sx, sy] = app.ren.toSpace(x, y);
@@ -234,6 +252,7 @@
       if (typeof r === 'object') { app.ren.ping = { x: sx, y: sy, at: performance.now() }; UI.toast(t('e_bought', { s: t('s_' + o.key) }), 'good'); }
     } else if (o.type === 'gun') { if (tt < 0) return; r = g.fireLaser(g.human, o.key, tt); }
     else if (o.type === 'orbit') { if (tt < 0) return; r = g.buildSpace(g.human, 'orbital', g.sys.worldOf[tt]); }
+    else if (o.type === 'claim') { if (tt < 0) return; const w = g.sys.worldOf[tt]; g.giveWorld(w); scan(); UI.toast(t('fr_got', { w: UG.wname(g.sys.worlds[w]) }), 'good'); r = g; }
     else if (o.type === 'sun') { if (Math.hypot(sx, sy) > UG.SUN_R + 60) return; r = g.buildSpace(g.human, 'dyson', 0); }
     else if (o.type === 'doom') {
       if (tt < 0) return;
@@ -285,7 +304,7 @@
     const borders = app.contactsW && app.contactsW.get(o * 64 + w);
     if (how !== 'ship' && borders) {
       if (!g.launchAttack(g.human, o, troops)) UI.toast(t('e_few'), 'info');
-      else UG.Snd.play(o ? 'attack' : 'expand');
+      else { UG.Snd.play(o ? 'attack' : 'expand'); const [px, py] = UG.tileXY(g.sys, tt); app.ren.ping = { x: px, y: py, at: performance.now(), c: o ? '255,110,95' : '130,240,160' }; }
       scan();
       UI.hud();
       return;
@@ -293,6 +312,7 @@
     if (how === 'attack') { UI.toast(t('e_noborder'), 'info'); return; }
     const r = g.launchShip(g.human, tt, troops);
     if (typeof r === 'string') UI.toast(t('e_' + r, { n: UG.MAX_SHIPS }), 'info');
+    else { const [px, py] = UG.tileXY(g.sys, tt); app.ren.ping = { x: px, y: py, at: performance.now(), c: '255,205,100' }; }
     UI.hud();
   }
 
@@ -322,7 +342,7 @@
   window.addEventListener('keydown', e => {
     UG.Snd.wake();
     if (e.target.tagName === 'INPUT') { if (e.key === 'Enter' && app.mode === 'menu') startMatch(); return; }
-    const c = app.ren.cam, step = 90 / c.z;
+    const c = app.ren.cam, step = 0.6 / c.z, push = (vx, vy) => { const v = app.ren.vel || [0, 0]; app.ren.glide = null; app.ren.vel = [vx || v[0], vy || v[1]]; };
     const letter = /^Key([A-Z])$/.exec(e.code), late = letter && UI.LETTERS[letter[1]];
     if (late && app.mode === 'game' && app.game.human && app.game.unlocked(app.game.players[app.game.human], late)) { pickTool(late); return; }
     const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
@@ -331,6 +351,7 @@
       case 'Space': e.preventDefault(); togglePause(); break;
       case 'Escape':
         if (app.tool) setTool(null);
+        else if (app.card) UI.closeCard();
         else if (app.ren.selected.size) { app.ren.selected.clear(); UI.hud(); }
         else if (!$('ring').classList.contains('hidden')) UI.closeRing();
         else if (app.modal && app.modal !== 'over') UI.modal(null);
@@ -340,10 +361,10 @@
       case 'KeyF': pickShips(); break;
       case 'Equal': case 'NumpadAdd': app.ren.zoomAt(cv.width / 2, cv.height / 2, 1.25); break;
       case 'Minus': case 'NumpadSubtract': app.ren.zoomAt(cv.width / 2, cv.height / 2, 0.8); break;
-      case 'KeyW': case 'ArrowUp': c.y -= step; break;
-      case 'KeyS': case 'ArrowDown': c.y += step; break;
-      case 'KeyA': case 'ArrowLeft': c.x -= step; break;
-      case 'KeyD': case 'ArrowRight': c.x += step; break;
+      case 'KeyW': case 'ArrowUp': push(0, -step); break;
+      case 'KeyS': case 'ArrowDown': push(0, step); break;
+      case 'KeyA': case 'ArrowLeft': push(-step, 0); break;
+      case 'KeyD': case 'ArrowRight': push(step, 0); break;
     }
     app.ren.clampCam();
   });
@@ -366,7 +387,18 @@
     const act0 = el.dataset.act, v = el.dataset.v, id = +el.dataset.id;
     const g = app.game;
     switch (act0) {
-      case 'diff': app.opts.difficulty = v; UI.menu(); break;
+      case 'diff': case 'mode': { const inp = $('pname'); if (inp) app.opts.name = inp.value; if (act0 === 'diff') app.opts.difficulty = v; else app.opts.free = !!v; UI.menu(); break; }
+      case 'card-close': UI.closeCard(); break;
+      case 'card-up': {
+        const s = app.card, h = g.players[g.human], why = g.canRaise(s), r = why || g.build(h.id, s.key, s.t);
+        if (typeof r === 'string') { UG.Snd.play('error'); UI.toast(t('w_' + r), 'info'); } else UG.Snd.play('build');
+        app.cardSure = false; UI.hud(); break;
+      }
+      case 'card-del': if (!app.cardSure) { app.cardSure = true; UI.card(); } else { const s = app.card; UI.closeCard(); app.ren.burst(s.x, s.y, 26, { v: 0.03, life: 900, s: 1.4, c: ['#8d8272', '#5a5660', '#c9ccd8'], drag: 0.003 }); g.remove(g.human, s); UG.Snd.play('boom'); UI.hud(); } break;
+      case 'fr-claim': setTool(app.tool && app.tool.type === 'claim' ? null : 'claim'); break;
+      case 'fr-calm': g.calm = !g.calm; if (!g.calm) g.protectEnd = 0; UI.hud(); break;
+      case 'fr-dis': g.callDisaster(v); UI.hud(); break;
+      case 'fr-speed': app.speed = +v; UI.hud(); break;
       case 'start': startMatch(); break;
       case 'help': UI.help(); break;
       case 'lang':

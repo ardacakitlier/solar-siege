@@ -14,15 +14,23 @@
       im.src = src;
     });
     const list = UG.BODIES.map(b => load(b.key, `img/worlds/${b.key}.png`));
-    for (const k of ['sun', 'ring-back', 'ring-front', 'rocks']) list.push(load(k, `img/${k}.png`));
+    for (const k of ['sun0', 'sun1', 'sun2', 'sun3', 'sun4', 'sun5', 'ring-back', 'ring-front', 'rocks']) list.push(load(k, `img/${k}.png`));
     if (document.fonts) list.push(document.fonts.load('800 20px Rubik').catch(() => null));
-    return Promise.all(list);
+    return Promise.all(list).then(() => {
+      // the rocks once more, dipped in gold
+      const r = ART.rocks, c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = r.width; c.height = r.height;
+      x.drawImage(r, 0, 0);
+      x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(255,178,20,0.55)'; x.fillRect(0, 0, c.width, c.height);
+      x.globalCompositeOperation = 'lighter'; x.globalAlpha = 0.35; x.drawImage(r, 0, 0);
+      ART.gold = c;
+    });
   };
 
   function makeBelt() {
     const rng = new UG.RNG(77), out = [];
     for (let i = 0; i < 620; i++) {
-      out.push({ a: rng.next() * Math.PI * 2, r: 738 + (rng.next() + rng.next()) * 52, s: 2.5 + Math.pow(rng.next(), 3) * 10, k: rng.int(8), v: 0.6 + rng.next() * 0.8 });
+      out.push({ a: rng.next() * Math.PI * 2, r: 738 + (rng.next() + rng.next()) * 52, s: 2.5 + Math.pow(rng.next(), 3) * 10, k: rng.int(8), v: 0.6 + rng.next() * 0.8, w: (rng.next() - 0.5) * 0.0005 });
     }
     return out;
   }
@@ -77,6 +85,8 @@
       this.ping = null;
       this.alpha = 1;
       this.labels = true;
+      this.swords = new Path2D(UG.ICON_PATHS.attack);
+      this.initFx();
       this.resize();
     }
     resize() {
@@ -104,6 +114,8 @@
     // Each world has a finished picture, a territory layer with one pixel per tile, and the two combined.
     setGame(g) {
       this.game = g;
+      this.initFx();
+      this.fresh = false;
       const S = g.sys;
       this.wc = S.worlds.map(w => {
         const f = UG.artScale(w.r), land = document.createElement('canvas'), out = document.createElement('canvas');
@@ -148,8 +160,9 @@
       if (!g || !g.dirty.length) return;
       const S = g.sys, d = g.dirty;
       for (let i = 0; i < d.length; i++) {
-        const t = d[i];
+        const t = d[i], now = this.last;
         this.paint(t);
+        if (g.owner[t] && g.phase === 'play') this.flashTile(t, now);
         for (let k = 0; k < 4; k++) { const nb = S.nbr[t * 4 + k]; if (nb >= 0) this.paint(nb); }
       }
       d.length = 0;
@@ -173,7 +186,7 @@
     // The match moves ten times a second; pictures glide between the last two positions.
     keep() {
       const g = this.game;
-      for (const l of [g.ships, g.traders, g.fleet, g.missiles, g.convoys, g.miners, g.doom]) for (const s of l) { s.ox = s.x; s.oy = s.y; }
+      for (const l of [g.ships, g.traders, g.fleet, g.missiles, g.convoys, g.miners, g.doom, g.rocks]) for (const s of l) { s.ox = s.x; s.oy = s.y; }
     }
     at(s) { const a = this.alpha; return s.ox == null ? [s.x, s.y] : [s.ox + (s.x - s.ox) * a, s.oy + (s.y - s.oy) * a]; }
 
@@ -181,23 +194,19 @@
     toScreen(x, y) { const c = this.cam; return [this.cv.width / 2 + (x - c.x) * c.z, this.cv.height / 2 + (y - c.y) * c.z]; }
     toSpace(sx, sy) { const c = this.cam; return [c.x + (sx - this.cv.width / 2) / c.z, c.y + (sy - this.cv.height / 2) / c.z]; }
     minZoom() { return Math.min(this.cv.width, this.cv.height) / 4200; }
-    zoomAt(sx, sy, f) {
-      const [x, y] = this.toSpace(sx, sy);
-      const c = this.cam;
-      c.z = UG.clamp(c.z * f, this.minZoom(), 14);
-      c.x = x - (sx - this.cv.width / 2) / c.z;
-      c.y = y - (sy - this.cv.height / 2) / c.z;
-      this.clampCam();
-    }
     clampCam() { const c = this.cam; c.x = UG.clamp(c.x, -2000, 2000); c.y = UG.clamp(c.y, -2000, 2000); }
     // Both views leave room for the bar at the bottom.
     fitAll() {
+      this.stopCam();
       this.cam.z = Math.min(this.cv.width, this.cv.height - 90) / 3500;
       this.cam.x = 0; this.cam.y = 45 / this.cam.z;
     }
-    focusWorld(w, fill) {
-      this.cam.z = UG.clamp(Math.min(this.cv.width, this.cv.height - 60) * (fill || 0.8) / (2 * w.r + 2), this.minZoom(), 14);
-      this.cam.x = w.cx; this.cam.y = w.cy + 22 / this.cam.z;
+    // jump: without the glide
+    focusWorld(w, fill, jump) {
+      const z = UG.clamp(Math.min(this.cv.width, this.cv.height - 60) * (fill || 0.8) / (2 * w.r + 2), this.minZoom(), 14), y = w.cy + 22 / z;
+      if (!jump) { this.glideTo(w.cx, y, z); return; }
+      this.stopCam();
+      this.cam.x = w.cx; this.cam.y = y; this.cam.z = z;
     }
     tileAt(sx, sy) {
       if (!this.game) return -1;
@@ -213,10 +222,12 @@
     }
     draw(now) {
       const { ctx, cv, cam } = this, W = cv.width, H = cv.height, z = cam.z;
+      this.beginFrame(now);
       ctx.drawImage(this.stars, 0, 0);
       const g = this.game;
       if (!g) return;
-      const S = g.sys, ox = W / 2 - cam.x * z, oy = H / 2 - cam.y * z;
+      const sk = this.shake, S = g.sys, ox = W / 2 - cam.x * z + (sk ? (Math.random() - 0.5) * sk * 2 : 0), oy = H / 2 - cam.y * z + (sk ? (Math.random() - 0.5) * sk * 2 : 0);
+      this.ox = ox; this.oy = oy;
       ctx.lineWidth = 1;
       ctx.strokeStyle = 'rgba(160,176,235,0.11)';
       for (const w of S.worlds) {
@@ -236,7 +247,12 @@
         ctx.fillRect(ox - reach, oy - reach, reach * 2, reach * 2);
         const half = UG.SUN_R + UG.SUN_PAD + 0.5;
         this.crisp(z);
-        ctx.drawImage(ART.sun, ox - half * z, oy - half * z, half * 2 * z, half * 2 * z);
+        // flames and loops move: each frame melts into the next
+        const fr = now / 420, f0 = Math.floor(fr) % 6;
+        ctx.drawImage(ART['sun' + f0], ox - half * z, oy - half * z, half * 2 * z, half * 2 * z);
+        ctx.globalAlpha = fr % 1;
+        ctx.drawImage(ART['sun' + (f0 + 1) % 6], ox - half * z, oy - half * z, half * 2 * z, half * 2 * z);
+        ctx.globalAlpha = 1;
       }
       for (const w of S.worlds) {
         const cx = ox + w.cx * z, cy = oy + w.cy * z, rr = (w.r + 0.5) * z, far = w.rings ? rr * 2.35 : rr * 1.15;
@@ -266,12 +282,16 @@
           }
         }
       }
+      this.drawFlashes(ox, oy, z, W, H, now);
       this.drawDomes(ox, oy, z, W, H, now);
-      this.drawGround(ox, oy, z, W, H);
+      this.drawGround(ox, oy, z, W, H, now);
       if (this.labels) { this.drawLabels(ox, oy, z, W, H); this.drawWorldNames(ox, oy, z, W, H); }
       this.drawShips(ox, oy, z, now);
       this.drawSky(ox, oy, z, W, H, now);
+      this.drawParts(ox, oy, z, W, H);
+      this.drawFronts(ox, oy, z, W, H, now);
       this.drawTool(ox, oy, z, now);
+      this.fresh = true;
       if (this.hover >= 0 && z >= 3) {
         const [x, y] = UG.tileXY(S, this.hover);
         ctx.strokeStyle = 'rgba(255,255,255,0.8)';
@@ -302,8 +322,14 @@
         const a = r.a + now * 1.6e-6 * r.v, x = ox + Math.cos(a) * r.r * z, y = oy + Math.sin(a) * r.r * z, s = r.s * z;
         if (x < -s || y < -s || x > W + s || y > H + s) continue;
         if (s < 3) { const d = s > 1.4 ? 2 : 1; ctx.fillRect(x | 0, y | 0, d, d); }
-        else ctx.drawImage(ART.rocks, r.k * 24, 0, 24, 24, x - s / 2, y - s / 2, s, s);
+        else this.rock(r.k, false, x, y, s, r.a + now * r.w);
       }
+    }
+    rock(k, gold, x, y, s, a) {
+      const ctx = this.ctx;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+      ctx.drawImage(gold ? ART.gold : ART.rocks, k * 24, 0, 24, 24, -s / 2, -s / 2, s, s);
+      ctx.restore();
     }
     drawShips(ox, oy, z, now) {
       const ctx = this.ctx, g = this.game;
@@ -313,6 +339,7 @@
         ctx.strokeStyle = UG.rgbStr(p.rgb, mine ? 0.75 : 0.35);
         ctx.lineWidth = mine ? 2 : 1;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
+        this.trail(s, ax, ay, 5 * Math.max(1, z * 0.7), '#ff9a4a', z, now, 16);
         const im = shipSprite(p.color, (now / 110 | 0) % 2), k = UG.clamp(z * 0.9, mine ? 2 : 1.4, 3.2);
         ctx.save();
         ctx.translate(x, y);

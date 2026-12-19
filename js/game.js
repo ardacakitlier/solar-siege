@@ -85,6 +85,8 @@
       this.events = [];
       this.dirty = [];
       this.rng = new UG.RNG(opt.seed || 1);
+      this.free = !!opt.free;  // free mode, see arsenal.js
+      this.calm = this.free;   // rivals leave the human alone
       this.hitBy = 0;          // who set off the blast that is clearing land right now
       this.initBuild();
       this.initFleet();
@@ -246,7 +248,7 @@
       this.phase = 'play';
       this.protectEnd = this.tick + this.diff.protect * TICK;
     }
-    protectedNow() { return this.tick < this.protectEnd; }
+    protectedNow() { return this.calm || this.tick < this.protectEnd; }
 
     // ---------- borders ----------
     // Who touches p, as counts of border tiles: m by owner, mw by owner*64+world. rim = tiles on an orbit edge.
@@ -372,6 +374,7 @@
         a.troops -= cost;
         if (def) def.troops = Math.max(0, def.troops - loss);
         this.setOwner(t, a.from);
+        a.lt = t;
         pts -= slow;
         for (let k = 0; k < 4; k++) {
           const nb = nbr[t * 4 + k];
@@ -437,6 +440,7 @@
       } else troops -= TN_COST[tr];
       if (troops <= 0) return;
       this.setOwner(s.dest, s.from);
+      this.booms.push({ x: s.tx, y: s.ty, r: 7, t: this.tick, dust: true });
       if (o === this.human) this.events.push({ k: 'shipLanded', x: p.name });
       if (s.from === this.human) this.events.push({ k: 'myShipLanded', x: q ? q.name : '' });
       p.troops += troops;
@@ -462,7 +466,7 @@
       for (const [o, c] of m) {
         if (!o) continue;
         const q = this.players[o];
-        if (q.kind === 'empire' || q.troops > p.troops * 0.9) continue;
+        if (q.kind === 'empire' || q.troops > p.troops * 0.9 || (this.calm && o === this.human)) continue;
         const s = c * p.troops / (q.troops + 300);
         if (s > bs) { bs = s; best = o; }
       }
@@ -525,6 +529,7 @@
         p.troops = Math.max(0, p.troops + this.growth(p) / TICK);
         p.credits += 1000 / TICK;
       }
+      if (this.free && this.human && this.players[this.human].alive) { const h = this.players[this.human]; h.credits = 1e9; h.peak = 1; }
       this.stepBuild();
       this.stepFleet();
       this.stepMissiles();
@@ -550,10 +555,11 @@
       return this.players.filter(p => p && p.alive).sort((a, b) => b.tiles - a.tiles);
     }
     checkWin() {
+      const over = !this.free;
       let lead = null;
       for (const p of this.players) if (p && p.alive && (!lead || p.tiles > lead.tiles)) lead = p;
       this.leader = lead ? lead.id : 0;
-      if (lead && lead.tiles >= this.sys.total * UG.WIN_SHARE) {
+      if (over && lead && lead.tiles >= this.sys.total * UG.WIN_SHARE) {
         this.phase = 'over';
         this.winner = lead.id;
         this.events.push({ k: 'win', id: lead.id });

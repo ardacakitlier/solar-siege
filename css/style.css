@@ -94,6 +94,30 @@ small { font-size: 11px; }
 .prog { height: 6px; margin-top: 9px; border-radius: 3px; background: #1d2340; overflow: hidden; } .prog i { display: block; height: 100%; background: #ffc94d; }
 .menu-foot .sq { flex: none; width: 38px; } .off { opacity: 0.4; }
 
+#tip.wide { max-width: 360px; min-width: 300px; }
+.lvt { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.lvt th { text-align: left; font-weight: 500; color: #8f98bd; padding: 3px 6px 3px 0; white-space: nowrap; }
+.lvt td { text-align: center; font-weight: 700; padding: 3px 4px; background: rgba(98, 200, 255, 0.08); border-left: 2px solid #12172c; }
+.lvt tr:first-child th, .lvt tr:first-child td { color: #62c8ff; font-size: 10px; }
+#bcard { position: fixed; left: 0; top: 0; z-index: 12; width: 290px; padding: 12px 14px; animation: card 0.18s ease-out; }
+@keyframes card { from { opacity: 0; transform: scale(0.94); } }
+#bcard .x { float: right; border: 0; background: none; font-size: 14px; opacity: 0.7; } #bcard .tt-h .ic { width: 24px; height: 24px; color: #e2b6ff; }
+#bcard .tt-r i { font-style: normal; color: #6f789c; } #bcard .tt-r em { font-style: normal; color: #6ff09a; } #bcard .tt-d { margin-bottom: 8px; }
+.pips { display: flex; align-items: center; gap: 4px; margin-top: 8px; } .pips i { width: 22px; height: 6px; border-radius: 3px; background: #252d52; } .pips i.on { background: #ffc94d; } .pips i.busy { background: #5ee08a; animation: fresh 0.6s infinite alternate; } .pips small { margin-left: 6px; color: #8f98bd; font-weight: 600; }
+.cbtns { display: flex; gap: 7px; margin-top: 11px; } .cbtns button { border: 0; border-radius: 8px; padding: 9px 12px; font-weight: 700; } .cbtns .up { flex: 1; background: linear-gradient(180deg, #31c46c, #1f9a52); } .cbtns .up.no { background: #252d52; color: #8f98bd; } .cbtns .del { background: #3a1f2c; color: #ff9a9a; }
+#free { position: fixed; left: 12px; top: 62px; width: 190px; padding: 10px; display: flex; flex-direction: column; gap: 5px; border-color: rgba(143, 240, 176, 0.5); }
+#free h4 { margin: 0 0 3px; font-size: 11px; letter-spacing: 1px; color: #8ff0b0; } #free button { display: flex; align-items: center; gap: 7px; border: 0; border-radius: 8px; padding: 7px 9px; background: #1b2242; font-size: 12px; font-weight: 600; text-align: left; }
+#free button:hover { background: #2a3463; } #free button.on { background: #1f9a52; } #free button.hot { background: #6b2230; } #free .spd { display: flex; align-items: center; gap: 4px; } #free .spd span { flex: 1; color: #8f98bd; font-size: 12px; } #free .spd button { justify-content: center; padding: 6px 8px; }
+.seg button.free { background: #1f9a52; }
+
+/* small motions everywhere */
+button, .slot, .frow, .arow { transition: background 0.12s, transform 0.09s, border-color 0.12s, filter 0.12s; }
+button:active, .slot[data-act]:active { transform: scale(0.93); }
+.bar i, .ctrl .you, .ctrl .lead, .prog i, .hull i { transition: width 0.25s linear, left 0.25s linear; }
+.toast { animation: slide 0.25s ease-out; } @keyframes slide { from { transform: translateX(-30px); opacity: 0; } }
+#disaster, #offer, #alert { animation-fill-mode: backwards; }
+.over h1 { animation: card 0.5s ease-out; }
+
 /* toasts */
 #toasts { position: fixed; left: 14px; bottom: var(--bar); display: flex; flex-direction: column-reverse; gap: 6px; width: 360px; pointer-events: none; }
 .toast { padding: 9px 12px; border-radius: 10px; background: rgba(13, 17, 31, 0.92); border-left: 4px solid #6d7bd6; transition: opacity 0.8s; }
@@ -243,3 +267,6 @@ body.tall .bb.slots { order: -1; width: 100%; justify-content: center; border-ri
   #menu { align-items: center; padding-left: 0; }
   .title { text-align: center; }
 }
+
+/* short windows: fewer toasts, so they stay clear of the panels above them */
+@media (max-height: 720px) { #toasts > :not(:nth-last-child(-n+2)) { display: none; } }

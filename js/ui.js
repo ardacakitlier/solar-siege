@@ -26,6 +26,24 @@
   UI.LETTERS = Object.fromEntries(UG.UNLOCK_ORDER.map((k, i) => ['QERTYUIOPL'[i], k]));
   const hotkey = k => (UG.UNLOCK[k] ? 'QERTYUIOPL'[UG.UNLOCK_ORDER.indexOf(k)] : (UI.KEYS.indexOf(k) + 1) % 10);
 
+  // What every level of a structure is worth: rows of [label, value at level lv].
+  const secs = v => t('s_n', { n: UG.lang === 'tr' ? v.toFixed(1).replace('.', ',').replace(',0', '') : v.toFixed(1).replace('.0', '') });
+  UI.levels = k => ({
+    colony: [['l_cap', lv => '+' + fmt(UG.COLONY_CAP * lv).replace(/[.,]0+K/, 'K')]],
+    station: [['l_trade', lv => secs(11 / lv)], ['l_slots', lv => lv * 2], ['l_repair', lv => lv * 50]],
+    factory: [['l_convoy', lv => secs(8.5 / lv)]],
+    mdefense: [['l_shots', lv => lv], ['l_range', lv => UG.samRange(lv)]],
+    silo: [['l_missiles', lv => lv]],
+    miner: [['l_ship', lv => secs(10 / lv)]],
+    shield: [['l_dome', lv => UG.shieldRange(lv)], ['l_hole', lv => (lv >= 3 ? '✓' : '–')]]
+  }[k] || null);
+  function levelTable(k, now) {
+    const rows = UI.levels(k), max = UG.STRUCT[k].max || UG.MAX_LEVEL, lv = [...Array(max)].map((_, i) => i + 1);
+    if (!rows) return `<div class="tt-f">${t('one_level')}</div>`;
+    const td = (v, i) => `<td class="${i === now ? 'cur' : ''}">${v}</td>`;
+    return `<table class="lvt"><tr><th>${t('lv_head')}</th>${lv.map(i => td(i, i)).join('')}</tr>${rows.map(([l, f]) => `<tr><th>${t(l)}</th>${lv.map(i => td(f(i), i)).join('')}</tr>`).join('')}</table>`;
+  }
+
   UI.init = function (a) { app = a; };
   UI.reset = function () { for (const k in cache) delete cache[k]; };
 
@@ -43,9 +61,11 @@
           <div class="mapc on"><b>${t('map_sol')}</b><small>${t('map_sol_d')}</small></div>
           <div class="mapc off"><b>${t('map_ac')}</b><small>${t('soon')}</small></div>
         </div>
+        <label>${t('mode')}</label>
+        <div class="seg"><button data-act="mode" data-v="" class="${o.free ? '' : 'on'}">${t('m_normal')}</button><button data-act="mode" data-v="1" class="${o.free ? 'on free' : ''}">${t('m_free')}</button></div>
         <label>${t('difficulty')}</label>
         <div class="seg">${ds.map(k => `<button data-act="diff" data-v="${k}" class="${o.difficulty === k ? 'on' : ''}">${t(k)}</button>`).join('')}</div>
-        <p class="desc">${t(o.difficulty + '_d')}</p>
+        <p class="desc">${t(o.free ? 'm_free_d' : o.difficulty + '_d')}</p>
         <button class="big-btn" data-act="start">${t('start')}</button>
         <div class="menu-foot"><button data-act="help">${t('how_to')}</button><button data-act="lang">${UG.lang === 'tr' ? 'English' : 'Türkçe'}</button><button class="sq" data-act="sfx" title="${t('sound')}">${icon(UG.Snd.sfx ? 'speaker' : 'mute')}</button><button class="sq ${UG.Snd.musicOn ? '' : 'off'}" data-act="music" title="${t('music')}">${icon('music')}</button></div>
       </div>
@@ -58,7 +78,7 @@
     if (!h) return;
     $('langBtn').textContent = UG.lang.toUpperCase();
     $('pauseBtn').innerHTML = app.paused ? '&#9654;' : '&#10074;&#10074;';
-    const prot = g.phase === 'play' && g.protectedNow();
+    const prot = g.phase === 'play' && !g.calm && g.protectedNow();
     const secs = prot ? (g.protectEnd - g.tick) / UG.TICKS_PER_SEC : g.tick / UG.TICKS_PER_SEC;
     const lead = g.players[g.leader] || h, you = g.share(h), ls = g.share(lead);
     set('topbar', `
@@ -81,6 +101,8 @@
     UI.offerPanel();
     UI.toolBanner();
     UI.disasterCard();
+    UI.freePanel();
+    UI.card();
     $('sfxBtn').innerHTML = icon(UG.Snd.sfx ? 'speaker' : 'mute');
     if (!$('musicBtn').firstChild) $('musicBtn').innerHTML = icon('music');
     $('musicBtn').classList.toggle('off', !UG.Snd.musicOn);
@@ -105,7 +127,7 @@
         ${war >= 1 ? `<small class="war">${t('at_war', { n: fmt(war) })}</small>` : ''}</div>
       <div class="bb atk"><div class="lbl"><span>${icon('attack')} ${t('attack')}</span><span class="gold">${Math.round(app.pct * 100)}%</span></div>
         <div class="pcts">${[0.1, 0.25, 0.35, 0.5, 0.75].map(v => `<button data-act="pct" data-v="${v}" class="${app.pct === v ? 'on' : ''}">${Math.round(v * 100)}%</button>`).join('')}</div></div>
-      <div class="bb cred"><div class="lbl"><span>${icon('credits')} ${t('credits')}</span><span class="green">+${fmt(h.alive ? h.income : 0)}${t('per_s')}</span></div><div class="big gold">${fmt(h.credits)}</div></div>
+      <div class="bb cred"><div class="lbl"><span>${icon('credits')} ${t('credits')}</span><span class="green">+${fmt(h.alive ? h.income : 0)}${t('per_s')}</span></div><div class="big gold">${g.easy(h.id) ? '∞' : fmt(h.credits)}</div></div>
       <div class="bb slots">${slots}</div>`);
   };
 
@@ -172,7 +194,7 @@
   // ---------- tooltip ----------
   UI.tip = function (tt, x, y) {
     const g = app.game;
-    if (tt < 0 || !g || app.mode !== 'game' || app.tool || app.slotHover || !$('modal').classList.contains('hidden') || !$('ring').classList.contains('hidden')) { show('tip', false); return; }
+    if (tt < 0 || !g || app.mode !== 'game' || app.tool || app.card || app.slotHover || !$('modal').classList.contains('hidden') || !$('ring').classList.contains('hidden')) { show('tip', false); return; }
     const S = g.sys, w = S.worlds[S.worldOf[tt]], o = g.owner[tt], terr = t('t_' + UG.TERRAIN_KEYS[S.terrain[tt]]), wn = esc(UG.wname(w));
     let html = '';
     if (!o || (g.phase === 'spawn' && o === g.human)) {
@@ -204,6 +226,7 @@
       if (a.k !== 'none') html += `<div class="tt-f">${t('right_more')}</div>`;
     }
     set('tip', html);
+    $('tip').classList.remove('wide');
     show('tip', true);
     const el = $('tip'), bw = el.offsetWidth, bh = el.offsetHeight;
     el.style.left = Math.min(window.innerWidth - bw - 8, x + 18) + 'px';
@@ -318,8 +341,8 @@
     if (k === 'laser' || k === 'orbital') { if (g.gunOf(h, k)) return g.gunWait(h, k) ? 'reloading_gun' : null; if (g.countOf(h, k)) return 'busy'; }
     if (k === 'dyson' && g.countOf(h, k)) return 'one_only';
     if (k === 'reinforce') { if (g.reinforceWait(h)) return 'reloading_gun'; if (h.troops >= g.cap(h) * 0.98) return 'full'; }
-    if (k === 'pdest') { if (!g.stationsOf(h).length) return 'need_station'; if (g.doom.some(d => !d.dead && d.owner === h.id)) return 'one_only'; }
-    if (UG.UNIT[k]) { if (!g.stationsOf(h).length) return 'need_station'; if (g.fleetOf(h.id).length >= g.fleetCap(h)) return 'fleet_full'; }
+    if (k === 'pdest') { if (!g.stationsOf(h).length) return 'need_station'; if (!g.easy(h.id) && g.doom.some(d => !d.dead && d.owner === h.id)) return 'one_only'; }
+    if (UG.UNIT[k]) { if (!g.stationsOf(h).length) return 'need_station'; if (!g.easy(h.id) && g.fleetOf(h.id).length >= g.fleetCap(h)) return 'fleet_full'; }
     if (UG.NUKE[k]) { if (!h.own.some(s => s.key === 'silo' && s.level)) return 'need_silo'; if (!g.silosReady(h)) return 'reloading'; }
     return h.credits < g.priceOf(h, k) ? 'poor' : null;
   };
@@ -328,7 +351,7 @@
     const g = app.game, h = g.players[g.human], n = UG.NUKE[k] || k === 'pdest' || k === 'reinforce' ? 0 : g.countOf(h, k), why = UI.blocked(k), ready = UG.NUKE[k] ? g.silosReady(h) : 0;
     const gun = (k === 'laser' || k === 'orbital') && n, wait = gun && g.gunOf(h, k) ? g.gunWait(h, k) : k === 'reinforce' ? g.reinforceWait(h) : 0;
     const cls = why === 'poor' ? 'poor' : why ? 'lock' : gun ? 'can gun' : 'can', on = app.tool && app.tool.key === k ? ' on' : '', fresh = app.fresh && app.fresh[k] > performance.now() ? ' fresh' : '';
-    const label = wait ? Math.ceil(wait / 10) + (UG.lang === 'tr' ? ' sn' : ' s') : gun ? (why ? '...' : t('fire')) : k === 'dyson' && n ? '+70K' : short(g.priceOf(h, k));
+    const label = wait ? Math.ceil(wait / 10) + (UG.lang === 'tr' ? ' sn' : ' s') : gun ? (why ? '...' : t('fire')) : k === 'dyson' && n ? '+70K' : g.easy(h.id) ? '∞' : short(g.priceOf(h, k));
     return `<div class="slot ${cls}${on}${fresh}" data-slot="${k}" data-act="tool" data-v="${k}"><small>${hotkey(k)}</small>${n ? `<em>×${n}</em>` : ''}${ready ? `<u>●${ready}</u>` : ''}${icon(k)}<b>${label}</b></div>`;
   };
   UI.lockedSlot = k => `<div class="slot next" data-slot="${k}">${icon(k, 'ghost')}${icon('lock', 'pad')}<b>${UG.fmtPct(UG.UNLOCK[k], 1).replace(/[.,]0(?=%|$)/, '')}</b></div>`;
@@ -355,14 +378,18 @@
       if (!gun && !(k === 'dyson' && why === 'one_only')) html += row(t('cost'), fmt(price) + ' ' + t('credits_l'), 'gold');
       if (d) html += row(t('blast'), t('tiles_n', { a: d.outer, b: d.inner })) + (g.silosReady(h) ? row(t('s_silo'), t('ready_n', { n: g.silosReady(h) }), 'green') : '');
       else if (UG.UNIT[k] || UG.STRUCT[k]) html += row(t('owned'), UG.UNIT[k] ? `${g.countOf(h, k)} (${g.fleetOf(h.id).length}/${g.fleetCap(h)})` : g.countOf(h, k));
-      if (UG.STRUCT[k]) html += row(t('each'), t('x_' + k), 'blue');
       if (why === 'poor' && h.income > 0) html += row(t('afford_in'), UG.fmtTime(Math.ceil((price - h.credits) / h.income)), 'red');
       html += `<div class="tt-d">${t('d_' + k)}</div>`;
+      const list = (UG.STRUCT[k] || UG.UNIT[k] || { price: [] }).price;
+      if (UG.STRUCT[k]) html += levelTable(k);
+      if (UG.STRUCT[k] && UI.levels(k)) html += `<div class="tt-f">${t('raise_tip')}</div>`;
+      if (list.length > 1 && !g.easy(h.id)) html += `<div class="tt-f">${t('price_path')}: ${list.map(short).join(' → ')}</div>`;
       if (why === 'poor') html += `<div class="tt-a red">${t('need_more', { n: fmt(price - h.credits) })}</div>`;
       else if (why) html += `<div class="tt-a red">${t('w_' + why)}</div>`;
       else if (k !== 'reinforce') html += `<div class="tt-a blue">${t('b_' + UI.toolType(k).replace('nuke', 'aim'))}</div>`;
     }
     set('tip', html);
+    $('tip').classList.add('wide');
     show('tip', true);
     const r = el.getBoundingClientRect(), box = $('tip');
     box.style.left = UG.clamp(r.left + r.width / 2 - box.offsetWidth / 2, 8, window.innerWidth - box.offsetWidth - 8) + 'px';
@@ -370,6 +397,7 @@
   };
 
   UI.toolType = function (k) {
+    if (k === 'claim') return 'claim';
     const g = app.game, h = g.players[g.human];
     if ((k === 'laser' || k === 'orbital') && g.gunOf(h, k)) return 'gun';
     return { orbital: 'orbit', dyson: 'sun', pdest: 'doom' }[k] || (UG.STRUCT[k] ? 'build' : UG.UNIT[k] ? 'ship' : 'nuke');
@@ -386,7 +414,43 @@
     else if (o) { text = t(o.lock >= 0 ? 'b_fire' : 'b_aim'); cls = o.lock >= 0 ? 'red' : 'gold'; }
     else if (n) { text = t('b_sel', { n }); cls = 'blue'; }
     show('toolbar', !!text);
-    if (text) set('toolbar', `${o ? icon(o.key) : icon('starship')}<b class="${cls}">${esc(text)}</b><small>${t('b_cancel')}</small>`);
+    if (text) set('toolbar', `${o ? icon(o.key === 'claim' ? 'globe' : o.key) : icon('starship')}<b class="${cls}">${esc(text)}</b><small>${t('b_cancel')}</small>`);
+  };
+
+  // ---------- the card of one of your own buildings ----------
+  UI.openCard = function (s) { app.card = s; app.cardSure = false; UI.card(); UI.placeCard(); UI.hideTip(); };
+  UI.closeCard = function () { app.card = null; show('bcard', false); };
+  UI.card = function () {
+    const s = app.card, g = app.game, h = g.players[g.human];
+    if (!s) return;
+    if (s.dead || !h || s.owner !== h.id) { UI.closeCard(); return; }
+    const kind = UG.STRUCT[s.key], rows = UI.levels(s.key), lv = s.level, stop = g.canRaise(s), price = g.priceOf(h, s.key), poor = !g.easy(h.id) && h.credits < price, max = kind.max || UG.MAX_LEVEL;
+    const now = rows && lv ? rows.map(([l, f]) => `<div class="tt-r"><span>${t(l)}</span><b>${f(lv)}${lv < max ? ` <i>→</i> <em>${f(lv + 1)}</em>` : ''}</b></div>`).join('') : '';
+    set('bcard', `<button class="x" data-act="card-close">&#10005;</button>
+      <div class="tt-h">${icon(s.key)}<b>${t('s_' + s.key)}</b></div>
+      ${rows ? `<div class="pips">${[...Array(max)].map((_, i) => `<i class="${i < lv ? 'on' : i === lv && s.busy ? 'busy' : ''}"></i>`).join('')}<small>${s.busy ? t('building') : t('of_level', { n: lv })}</small></div>` : s.busy ? `<div class="tt-s">${t('building')}</div>` : ''}
+      <div class="tt-d">${t('d_' + s.key)}</div>${now}
+      <div class="cbtns">${rows ? `<button class="up ${stop || poor ? 'no' : ''}" data-act="card-up">${stop === 'max_level' ? t('at_max') : stop === 'busy' ? t('building') : `${t('raise')} · ${g.easy(h.id) ? '∞' : short(price)}`}</button>` : ''}
+        <button class="del" data-act="card-del">${app.cardSure ? t('sure') : t('remove')}</button></div>`);
+    show('bcard', true);
+  };
+  UI.placeCard = function () {
+    const s = app.card, el = $('bcard');
+    if (!s) return;
+    const [x, y] = app.ren.toScreen(s.x, s.y), w = el.offsetWidth, hh = el.offsetHeight, side = x + 34 + w < window.innerWidth - 8 ? x + 34 : x - 34 - w;
+    el.style.left = UG.clamp(side, 8, Math.max(8, window.innerWidth - w - 8)) + 'px';
+    el.style.top = UG.clamp(y - hh / 2, 64, Math.max(64, window.innerHeight - hh - 120)) + 'px';
+  };
+  // ---------- free mode ----------
+  UI.freePanel = function () {
+    const g = app.game;
+    show('free', g.free && g.phase === 'play');
+    if (!g.free) return;
+    set('free', `<h4>${t('fr_t')}</h4><button data-act="fr-claim" class="${app.tool && app.tool.type === 'claim' ? 'on' : ''}">${icon('globe')} ${t('fr_claim')}</button>
+      <button data-act="fr-calm" class="${g.calm ? '' : 'hot'}">${icon(g.calm ? 'guard' : 'attack')} ${t(g.calm ? 'fr_calm' : 'fr_angry')}</button>
+      <button data-act="fr-dis" data-v="meteor">${icon('meteor')} ${t('dis_meteor').toLocaleLowerCase(UG.lang).replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toLocaleUpperCase(UG.lang))}</button>
+      <button data-act="fr-dis" data-v="flare">${icon('flare')} ${t('dis_flare').toLocaleLowerCase(UG.lang).replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toLocaleUpperCase(UG.lang))}</button>
+      <div class="spd"><span>${t('fr_speed')}</span>${[1, 2, 4].map(v => `<button data-act="fr-speed" data-v="${v}" class="${app.speed === v ? 'on' : ''}">${v}x</button>`).join('')}</div>`);
   };
 
   // ---------- ships and offers ----------

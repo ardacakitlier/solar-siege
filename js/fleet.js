@@ -25,7 +25,7 @@
       const p = this.players[pid], u = UG.UNIT[key], st = this.stationsOf(p);
       if (!this.unlocked(p, key)) return 'locked';
       if (!st.length) return 'need_station';
-      if (this.fleetOf(pid).length >= this.fleetCap(p)) return 'fleet_full';
+      if (!this.easy(pid) && this.fleetOf(pid).length >= this.fleetCap(p)) return 'fleet_full';
       const price = this.priceOf(p, key);
       if (p.credits < price) return 'poor';
       p.credits -= price;
@@ -48,6 +48,8 @@
       if (a === b || this.allied(a, b)) return false;
       const h = this.human;
       if (a !== h && b !== h) return true;
+      // free mode with peaceful rivals: they only shoot back
+      if (this.free && this.calm) return a === h;
       // on Relaxed, bot ships leave the human alone unless the two are at war
       return !this.protectedNow() && (a === h || this.diff !== UG.DIFF.relaxed || this.atWar(a, b));
     },

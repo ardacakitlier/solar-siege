@@ -223,7 +223,9 @@ function bakeWorld(key, r) {
 }
 
 // The sun: the solar map plus flames and loops on its edge, and two dark bands of glow.
-function bakeSun() {
+const SUN_FRAMES = 6;
+function bakeSun(frame) {
+  const ph = frame / SUN_FRAMES * Math.PI * 2, wx = Math.cos(ph) * 0.55, wy = Math.sin(ph) * 0.55;
   const R = UG.SUN_R, F = UG.SUN_PAD, S = 2 * (R + F) + 1, n = S * S, mask = new Uint8Array(n), px = new Array(n), glow = new Uint8Array(n);
   const buf = map('sun'), ramp = ['#a82a00', '#e04e00', '#ff7d08', '#ffa31f', '#ffc848', '#ffe78a', '#fffbe0'].map(hex);
   const loops = [[0.7, 15], [2.6, 12], [4.1, 17], [5.5, 11]];
@@ -231,15 +233,16 @@ function bakeSun() {
     for (let x = 0; x < S; x++) {
       const i = y * S + x, dx = x - R - F, dy = y - R - F, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
       let c = null;
-      const fl = UG.fbm3(Math.cos(a) * 5, Math.sin(a) * 5, 0, 7, 4), tip = Math.max(0, (fl - 0.45) * 52 + (UG.fbm3(Math.cos(a) * 22, Math.sin(a) * 22, 3, 9, 2) - 0.5) * 12);
+      const fl = UG.fbm3(Math.cos(a) * 5 + wx, Math.sin(a) * 5 + wy, 0, 7, 4), tip = Math.max(0, (fl - 0.45) * 52 + (UG.fbm3(Math.cos(a) * 22 + wx * 2, Math.sin(a) * 22 + wy * 2, 3, 9, 2) - 0.5) * 12);
       if (d <= R) {
         const [lon, lat] = project(dx / (R + 0.5), dy / (R + 0.5), { lon: 60, lat: 0 });
         const g = lumOf(bilinear(buf, lon, lat)) / 255, e = d / R;
-        c = rampAt(ramp, clamp((g - 0.3) * 0.95 + 0.42 * (1 - e * e) + 0.16 - smooth(0.9, 1, e) * 0.22, 0, 1));
+        c = rampAt(ramp, clamp((g - 0.3) * 0.95 + (UG.fbm3(dx * 0.06 + wx * 1.6, dy * 0.06 + wy * 1.6, 1, 55, 3) - 0.5) * 0.5 + 0.42 * (1 - e * e) + 0.16 - smooth(0.9, 1, e) * 0.22, 0, 1));
       } else if (d < R + tip) c = d < R + tip * 0.4 ? ramp[3] : d < R + tip * 0.75 ? ramp[2] : ramp[1];
       if (!c) for (const [la, lr] of loops) {
         const q = Math.hypot(dx - Math.cos(la) * R, dy - Math.sin(la) * R);
-        if (d > R && q < lr && q > lr - 3) c = q > lr - 1.4 ? ramp[1] : ramp[3];
+        const hop = lr * (0.82 + 0.22 * Math.sin(ph + la * 3));
+        if (d > R && q < hop && q > hop - 3) c = q > hop - 1.4 ? ramp[1] : ramp[3];
       }
       if (c) { mask[i] = 1; px[i] = c; continue; }
       const wob = d - R - (UG.fbm3(Math.cos(a) * 9, Math.sin(a) * 9, 2, 23, 3) - 0.5) * 10;
@@ -248,7 +251,7 @@ function bakeSun() {
   }
   const q = quantize(px, mask, 16), k = q.pal.length;
   for (let i = 0; i < n; i++) if (glow[i]) q.idx[i] = k + glow[i];
-  writePng(path.join(root, 'img', 'sun.png'), S, S, q.idx, [...q.pal, [150, 38, 8], [105, 24, 10], [66, 14, 12]], [...q.pal.map(() => 255), 150, 120, 95]);
+  writePng(path.join(root, 'img', `sun${frame}.png`), S, S, q.idx, [...q.pal, [150, 38, 8], [105, 24, 10], [66, 14, 12]], [...q.pal.map(() => 255), 150, 120, 95]);
 }
 
 // Saturn's rings as two pictures: the half behind the planet and the half in front.
@@ -298,7 +301,7 @@ function bakeRocks() {
 
 const t0 = Date.now();
 for (const b of UG.BODIES) if (!only.length || only.includes(b.key)) bakeWorld(b.key, b.r);
-if (!only.length || only.includes('sun')) bakeSun();
+if (!only.length || only.includes('sun')) for (let i = 0; i < SUN_FRAMES; i++) bakeSun(i);
 if (!only.length || only.includes('rings')) bakeRings(UG.BODIES.find(b => b.key === 'saturn').r);
 if (!only.length || only.includes('rocks')) bakeRocks();
 console.log('baked in', ((Date.now() - t0) / 1000).toFixed(1), 's');
