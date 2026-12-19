@@ -331,6 +331,7 @@
       if (!a.heap.size) { p.troops += troops; return null; }
       this.attacks.push(a);
       if (to && to === this.human) this.events.push({ k: 'attacked', x: p.name, n: troops });
+      this.provoke(from, to);
       return a;
     }
     retreat(id) {
@@ -424,6 +425,7 @@
       const s = { id: this.nextId++, from, troops, x: sx, y: sy, dest, tx: dx, ty: dy, to: this.owner[dest], dead: false };
       this.ships.push(s);
       if (s.to && s.to === this.human) this.events.push({ k: 'shipIncoming', x: p.name });
+      if (!s.to || !this.allied(from, s.to)) this.provoke(from, s.to);
       return s;
     }
     land(s) {

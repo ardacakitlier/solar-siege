@@ -255,6 +255,8 @@
       p.allies.delete(b); this.players[b].allies.delete(a);
       p.traitor = this.tick + 300;
       p.shy = this.tick + 1800;
+      // the betrayal is the news, so the war that follows needs no second banner
+      if (a === this.human || b === this.human) this.fights.set(a === this.human ? b : a, this.tick);
       this.events.push({ k: 'betray', a, b });
     },
     // The human asks an empire. Returns 'yes', 'no', or 'wait' when asked again too soon.

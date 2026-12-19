@@ -280,11 +280,13 @@
     }
     const sn = e.s ? t('s_' + e.s) : '', wn = w => UG.wname(g.sys.worlds[w]);
     const say = (k, kind, v) => UI.toast(t('e_' + k, Object.assign({ x: e.x, y: e.y, s: sn }, v)), kind);
-    const sound = { conquered: 'conquer', attacked: 'warn', shipIncoming: 'warn', captured: 'warn', capture: 'build', built: 'built', allyMe: 'ally', betray: 'betray', nukeHit: 'warn', laserHit: 'warn' }[e.k];
+    const sound = { conquered: 'conquer', attacked: 'warn', shipIncoming: 'warn', captured: 'warn', capture: 'build', built: 'built', nukeHit: 'warn', laserHit: 'warn' }[e.k];
     if (sound) UG.Snd.play(sound);
     switch (e.k) {
       case 'unlock': UI.unlocked(e.s); break;
       case 'disaster': UG.Snd.siren(); break;
+      case 'war': UI.news({ k: e.b === me ? 'war' : 'warMe', foe: e.b === me ? e.a : e.b }); break;
+      case 'holeAte': say('holeAte', 'good', { n: e.n }); break;
       case 'laserHit': say('laserHit', 'bad'); break;
       case 'doomMe': case 'doomSeen': say(e.k, e.k === 'doomMe' ? 'bad' : 'info', { w: wn(e.w) }); if (e.k === 'doomMe') UG.Snd.siren(); break;
       case 'doomCharge': UG.Snd.play('charge'); if (e.mine || g.players[me].pw[e.w]) UI.alert(icon('pdest') + ' ' + esc(t('e_doomCharge', { w: wn(e.w) }))); break;
@@ -295,13 +297,38 @@
       case 'myShipLanded': case 'capture': case 'sank': case 'shotDrop': case 'nukeStopped': case 'nukeDone': say(e.k, 'good'); break;
       case 'fell': case 'shipBack': case 'nukeSeen': case 'allyEnd': say(e.k, 'info'); break;
       case 'built': if (e.n > 1) say('builtUp', 'good', { n: e.n }); else say('built', 'good'); break;
-      case 'ally': if (mine) UG.Snd.play('ally'); if (mine) say('allyMe', 'good', { x: name(e.a === me ? e.b : e.a) }); else say('ally2', 'info', { x: name(e.a), y: name(e.b) }); break;
-      case 'betray': if (e.a === me) say('betrayMe', 'bad', { x: name(e.b) }); else if (e.b === me) say('betrayed', 'bad', { x: name(e.a) }); break;
+      case 'ally': if (mine) UI.news({ k: 'ally', foe: e.a === me ? e.b : e.a }); else say('ally2', 'info', { x: name(e.a), y: name(e.b) }); break;
+      case 'betray': if (mine) UI.news({ k: e.a === me ? 'betray' : 'betrayed', foe: e.a === me ? e.b : e.a }); break;
       case 'nukeIn': UG.Snd.siren(); UI.alert(icon(e.n) + ' ' + esc(t('e_nukeIn', { x: e.x }))); break;
       case 'dead': UG.Snd.lose(); UI.over('dead', g.players[me].killedBy); break;
       case 'win': UG.Snd[e.id === me ? 'win' : 'lose'](); UI.over(e.id === me ? 'win' : 'lost', e.id); break;
     }
   };
+  // ---------- news: wars and alliances ----------
+  // A strip near the top for a few seconds, one after another, so the match is never interrupted.
+  const news = [];
+  let telling = false;
+  const disc = p => `<i class="disc" style="background:${p.color}"><svg viewBox="0 0 512 512"><path d="${UG.ICON_PATHS.crown}"/></svg></i>`;
+  UI.news = function (n) { if (news.length < 3) news.push(n); if (!telling) tell(); };
+  UI.clearNews = function () { news.length = 0; };
+  function tell() {
+    const n = news.shift(), el = $('news');
+    telling = !!n;
+    if (!n) { show('news', false); return; }
+    const g = app.game, me = g.players[g.human], foe = g.players[n.foe];
+    if (!me || !foe) { tell(); return; }
+    const big = foe.name.toUpperCase(), v = { x: big };
+    const sub = n.k === 'ally' ? t('n_ally_d', { x: foe.name }) : n.k === 'betrayed' || n.k === 'betray' ? t('n_' + n.k + '_d', { x: foe.name }) : `${t('n_troops')} ${fmt(foe.troops)} · ${t('n_land')} ${UG.fmtPct(g.share(foe), 1)}`;
+    el.className = n.k;
+    el.innerHTML = `${disc(n.k === 'war' || n.k === 'betrayed' ? foe : me)}<span class="clash">${icon(n.k === 'ally' ? 'ally' : 'attack')}</span>${disc(n.k === 'war' || n.k === 'betrayed' ? me : foe)}<div><b>${esc(t('n_' + n.k, v))}</b><small>${esc(sub)}</small></div>`;
+    el.style.setProperty('--foe', foe.color);
+    UG.Snd.play(n.k === 'ally' ? 'ally' : n.k === 'betrayed' ? 'betray' : 'war');
+    // being attacked also lights up the edges of the screen
+    if (n.k === 'war' || n.k === 'betrayed') { const f = $('edge'); f.className = ''; void f.offsetWidth; f.className = 'on'; }
+    const ms = n.k === 'ally' ? 4600 : 3200;
+    setTimeout(() => el.classList.add('out'), ms - 350);
+    setTimeout(tell, ms);
+  }
   // A card for every tool that opens, one after another.
   const queue = [];
   let showing = false;
@@ -361,8 +388,11 @@
     document.body.classList.toggle('tall', tall);
     const bar = Math.min(w - 20, Math.max(660, n * 52 + 110));
     $('bottombar').style.width = tall ? bar + 'px' : '';
-    // shrink the buttons rather than let them run off a small window
-    $('bottombar').style.setProperty('--slot', tall ? UG.clamp(Math.floor((bar - 74) / n) - 4, 28, 48) + 'px' : w > 1420 ? '48px' : '40px');
+    // shrink the buttons rather than let them run off a small window; a very narrow one gets a second row
+    const fit = k => Math.floor((bar - 40) / k) - 4, two = tall && fit(n + 0.7) < 32;
+    document.body.classList.toggle('two', two);
+    if (two) $('bottombar').style.width = w - 20 + 'px';
+    $('bottombar').style.setProperty('--slot', tall ? UG.clamp(two ? Math.floor((w - 50) / Math.max(8, Math.ceil(n * 0.56))) - 4 : fit(n + 0.7), 24, 48) + 'px' : w > 1420 ? '48px' : '40px');
   };
   UI.slotTip = function () {
     const k = app.slotHover, g = app.game, el = k && document.querySelector(`[data-slot="${k}"]`), h = g && g.players[g.human];
@@ -411,7 +441,10 @@
     else if (o && o.type === 'ship') { text = t('b_ship'); cls = 'blue'; }
     else if (o && o.type === 'doom') { text = o.lock >= 0 ? t('b_doom2') : t('b_doom'); cls = o.lock >= 0 ? 'red' : 'gold'; }
     else if (o && o.type !== 'nuke') { text = t('b_' + o.type); cls = 'gold'; }
-    else if (o) { text = t(o.lock >= 0 ? 'b_fire' : 'b_aim'); cls = o.lock >= 0 ? 'red' : 'gold'; }
+    else if (o) {
+      const hole = o.key === 'blackhole', mine = hole && o.lock >= 0 && app.game.owner[o.lock] === app.game.human;
+      text = t(o.lock === -1 ? (hole ? 'b_aim_hole' : 'b_aim') : mine ? 'b_fire_own' : 'b_fire'); cls = o.lock === -1 ? 'gold' : 'red';
+    }
     else if (n) { text = t('b_sel', { n }); cls = 'blue'; }
     show('toolbar', !!text);
     if (text) set('toolbar', `${o ? icon(o.key === 'claim' ? 'globe' : o.key) : icon('starship')}<b class="${cls}">${esc(text)}</b><small>${t('b_cancel')}</small>`);

@@ -279,20 +279,7 @@
           const r = d.outer * z, pulse = 0.55 + 0.45 * Math.sin(now / 130), tx = ox + m.tx * z, ty = oy + m.ty * z;
           if (seen(tx, ty, r)) this.circle(tx, ty, Math.max(6, r), `rgba(255,80,70,${pulse})`, 2, [6, 5], 'rgba(255,60,50,0.10)');
         }
-        for (let i = 1; i <= 16; i++) {
-          const q = f - i * 5 / m.len;
-          if (q < 0) break;
-          const [px, py] = g.arcAt(m, q), s = Math.max(1.5, (m.key === 'atomic' ? 3 : 4.5) * Math.max(0.6, z * 0.5)) * (1 - i / 20);
-          ctx.fillStyle = i < 4 ? '#ffe9a0' : i < 8 ? '#ff9a32' : `rgba(150,150,160,${0.6 - i * 0.03})`;
-          ctx.fillRect(ox + px * z - s / 2, oy + py * z - s / 2, s, s);
-        }
-        const [ax, ay] = this.at(m), x = ox + ax * z, y = oy + ay * z;
-        if (!seen(x, y, 40)) continue;
-        if (m.key === 'meteor') {
-          const s = UG.clamp(z * 11, 9, 46);
-          ctx.save(); ctx.translate(x, y); ctx.rotate(now / 400 + m.id); this.crisp(1);
-          ctx.drawImage(this.art.rocks, m.rock * 24, 0, 24, 24, -s / 2, -s / 2, s, s); ctx.restore();
-        } else this.place(sprite(m.key, '#ffffff', fr), x, y, m.a, UG.clamp(z * 0.85, 1.1, 3));
+        this.drawMissile(m, f, ox, oy, z, now, seen);
       }
       this.drawArms(ox, oy, z, W, H, now);
       for (const b of g.booms) this.boom(b, ox, oy, z, now);
@@ -343,7 +330,8 @@
         this.place(sprite(o.key, h.color, 0), mx, my, -0.6, UG.clamp(z * 0.72, 1.2, 2.6));
         this.circle(mx, my, 34, '#6ee1ff', 2, [6, 5]);
       } else if (o.type === 'nuke') {
-        const d = UG.NUKE[o.key], [tx, ty] = o.lock >= 0 ? UG.tileXY(g.sys, o.lock) : [o.x, o.y], x = ox + tx * z, y = oy + ty * z, lock = o.lock >= 0, k = lock ? 0.6 + 0.4 * Math.sin(now / 110) : 0.9;
+        const d = UG.NUKE[o.key], lock = o.lock !== -1, [tx, ty] = lock ? o.at : [o.x, o.y], x = ox + tx * z, y = oy + ty * z, k = lock ? 0.6 + 0.4 * Math.sin(now / 110) : 0.9;
+        if (o.key === 'blackhole') this.circle(x, y, UG.HOLE_PULL * z, `rgba(190,130,255,${k * 0.8})`, 2, [3, 7], 'rgba(150,80,255,0.06)');
         this.circle(x, y, d.outer * z, `rgba(255,90,70,${k})`, 2.5, lock ? null : [7, 5], 'rgba(255,70,50,0.12)');
         this.circle(x, y, d.inner * z, `rgba(255,190,90,${k})`, 1.5, null, 'rgba(255,120,40,0.14)');
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;

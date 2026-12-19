@@ -14,6 +14,7 @@
   UG.UNIT.superd = { price: [15 * M], hull: 12000, dmg: 750, speed: 2 };
   UG.UNIT.drone = { price: [0], hull: 250, dmg: 80, speed: 5.4 };
   UG.NUKE.blackhole = { price: [10 * M], outer: 40, inner: 40, speed: 6 };
+  UG.HOLE_PULL = 170;
   UG.NUKE.meteor = { price: [0], outer: 8, inner: 5, speed: 9 };
   // things without a place on the ground
   UG.SPACE = { orbital: { price: [12 * M], time: 100 }, dyson: { price: [15 * M], time: 150, hull: 6000 }, pdest: { price: [50 * M], hull: 20000 }, reinforce: { price: [500 * K] } };
@@ -92,6 +93,7 @@
       const S = this.sys, [tx, ty] = UG.tileXY(S, t), w = S.worldOf[t], wd = S.worlds[w];
       if (Math.hypot(g.x - tx, g.y - ty) > UG.LASER[key].range) return 'range';
       if (o && this.allied(pid, o)) this.breakAlly(pid, o);
+      this.provoke(pid, o);
       g.ready = this.tick + (this.easy(pid) ? 8 : UG.LASER[key].reload);
       const spots = key === 'orbital' ? [[0, 0, 10]] : [[0, 0, 4]];
       if (key === 'laser') for (let i = 0; i < 6; i++) { const a = this.rng.next() * 6.28, d = 6 + this.rng.next() * 9; spots.push([Math.cos(a) * d, Math.sin(a) * d, 3]); }
@@ -228,31 +230,60 @@
     },
 
     // ---------- black holes ----------
+    // One can open on land or in open space. It eats the land of every world it touches.
     openHole(m) {
-      const s = this.shieldAt(m.w, m.tx, m.ty, m.owner, 3);
+      let s = null;
+      for (const w of this.sys.worlds) if (!s && Math.hypot(w.cx - m.tx, w.cy - m.ty) < w.r + UG.NUKE.blackhole.outer) s = this.shieldAt(w.id, m.tx, m.ty, m.owner, 3);
       if (s) { this.absorb(s, m.tx, m.ty); if (s.owner === this.human) this.events.push({ k: 'nukeStopped' }); else if (m.owner === this.human) this.events.push({ k: 'nukeLost', x: this.players[s.owner].name }); return; }
-      this.holes.push({ x: m.tx, y: m.ty, w: m.w, t: m.t, by: m.owner, r: 2, age: 0, hurt: false });
+      this.holes.push({ x: m.tx, y: m.ty, by: m.owner, r: 2, age: 0, hurt: false, ate: 0 });
       if (m.owner === this.human) this.events.push({ k: 'nukeDone', n: 'blackhole' });
     },
     stepHoles() {
+      const R = UG.NUKE.blackhole.outer, PULL = UG.HOLE_PULL;
       for (const h of this.holes) {
         h.age++;
         if (h.age <= 60) {
-          const R = UG.NUKE.blackhole.outer, wd = this.sys.worlds[h.w], loc = h.t - wd.base, cx = loc % wd.D, r = 2 + (R - 2) * h.age / 60;
-          h.r = r;
-          if (h.age % 4 === 0) { const hurt = this.blast(wd, cx, (loc - cx) / wd.D, Math.round(r), Math.round(r), h.by, true); if (hurt.has(this.human) && h.by !== this.human && !h.hurt) { h.hurt = true; this.events.push({ k: 'nukeHit', x: this.nameOf(h.by) }); } }
-        } else h.r = UG.NUKE.blackhole.outer * Math.max(0, 1 - (h.age - 60) / 25);
+          const r = h.r = 2 + (R - 2) * h.age / 60, q = Math.round(r);
+          if (h.age % 4 === 0) {
+            for (const w of this.sys.worlds) {
+              if (Math.hypot(w.cx - h.x, w.cy - h.y) > w.r + r + 1) continue;
+              const hurt = this.blast(w, Math.round(h.x - w.cx + w.r), Math.round(h.y - w.cy + w.r), q, q, h.by, true);
+              if (hurt.has(this.human) && h.by !== this.human && !h.hurt) { h.hurt = true; this.events.push({ k: 'nukeHit', x: this.nameOf(h.by) }); }
+            }
+          }
+        } else h.r = R * Math.max(0, 1 - (h.age - 60) / 25);
         // everything that flies near is dragged in
         for (const l of [this.fleet, this.traders, this.ships, this.miners]) {
           for (const s of l) {
             if (s.dead) continue;
             const dx = h.x - s.x, dy = h.y - s.y, d = Math.hypot(dx, dy);
-            if (d > 170) continue;
-            if (d < 9) { s.dead = true; if (s.owner === this.human && UG.UNIT[s.key]) this.events.push({ k: 'lostShip', s: s.key, x: this.nameOf(h.by) }); continue; }
-            const v = 7 * (1 - d / 190);
+            if (d > PULL) continue;
+            if (d < 9) {
+              s.dead = true;
+              if (UG.UNIT[s.key]) { if (s.owner === this.human) this.events.push({ k: 'lostShip', s: s.key, x: this.nameOf(h.by) }); else h.ate++; }
+              continue;
+            }
+            const v = 7 * (1 - d / (PULL + 20));
             s.x += dx / d * v; s.y += dy / d * v;
           }
         }
+        // free asteroids as well
+        for (const o of this.rocks) {
+          if (o.by || o.gone) continue;
+          const dx = h.x - o.x, dy = h.y - o.y, d = Math.hypot(dx, dy);
+          if (d > PULL) continue;
+          if (d < 12) { o.gone = true; continue; }
+          const v = 9 * (1 - d / (PULL + 20));
+          o.x += dx / d * v; o.y += dy / d * v;
+          if (!o.out) { o.a = Math.atan2(o.y, o.x); o.d = Math.hypot(o.x, o.y); }
+        }
+        // the giants are too heavy to drag, so it tears at them instead
+        for (const o of [...this.dysons, ...this.doom]) {
+          if (o.dead || Math.hypot(h.x - o.x, h.y - o.y) > h.r + 25) continue;
+          o.hull -= 320;
+          if (o.hull <= 0) { o.dead = true; this.booms.push({ x: o.x, y: o.y, r: 26, t: this.tick }); if (o.owner !== this.human) h.ate++; }
+        }
+        if (h.age === 85 && h.by === this.human && h.ate) this.events.push({ k: 'holeAte', n: h.ate });
       }
       this.holes = this.holes.filter(h => h.age < 85);
     },

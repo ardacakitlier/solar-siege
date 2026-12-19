@@ -115,6 +115,7 @@
       if (!down) app.ren.stepCam(dt);
       if (app.card) UI.placeCard();
       if (g.phase !== 'spawn') UG.Snd.scan(g, app.ren);
+      if (g.phase === 'play') UG.Snd.music(g.fighting() ? 'war' : 'match');
       if (now - hudT > 200 && g.phase !== 'spawn') {
         hudT = now;
         UI.hud();
@@ -260,14 +261,15 @@
       if (o.lock !== w) { o.lock = w; UG.Snd.play('tool'); UI.toolBanner(); return; }
       r = g.launchDoom(g.human, w);
     } else {
-      if (tt < 0) return;
-      const [lx, ly] = o.lock >= 0 ? UG.tileXY(g.sys, o.lock) : [1e9, 1e9];
-      if (Math.hypot(lx - sx, ly - sy) > Math.max(6, 14 / app.ren.cam.z)) {
-        if (g.owner[tt] === g.human) UI.toast(t('w_own_target'), 'info');
-        else { o.lock = tt; UG.Snd.play('tool'); UI.toolBanner(); }
+      // first click aims, the second one on the same spot launches; a black hole may open anywhere
+      const hole = o.key === 'blackhole';
+      if (tt < 0 && !hole) return;
+      if (o.lock === -1 || Math.hypot(o.at[0] - sx, o.at[1] - sy) > Math.max(6, 14 / app.ren.cam.z)) {
+        if (tt >= 0 && g.owner[tt] === g.human && !hole) UI.toast(t('w_own_target'), 'info');
+        else { o.lock = tt < 0 ? -2 : tt; o.at = tt < 0 ? [sx, sy] : UG.tileXY(g.sys, tt); UG.Snd.play('tool'); UI.toolBanner(); }
         return;
       }
-      r = g.launchNuke(g.human, o.key, o.lock);
+      r = g.launchNuke(g.human, o.key, Math.max(-1, o.lock), o.at);
     }
     if (typeof r === 'string') { UG.Snd.play('error'); UI.toast(t('w_' + r), 'info'); return; }
     if (o.type !== 'nuke' && o.type !== 'gun') UG.Snd.play('build');

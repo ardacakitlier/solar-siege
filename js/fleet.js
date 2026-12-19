@@ -7,6 +7,7 @@
 
   Object.assign(UG.Game.prototype, {
     initFleet() {
+      this.fights = new Map(); // empire: the last tick it and the human exchanged blows
       this.fleet = [];
       this.shots = [];
       this.missiles = [];
@@ -153,33 +154,54 @@
       s.hull = Math.min(s.max, s.hull + s.max * 0.2);
     },
 
+    // ---------- wars of the human ----------
+    // Called at every blow. The first one after a long quiet opens a war, and both sides hear of it.
+    provoke(a, b) {
+      if (!a || !b || a === b || (a !== this.human && b !== this.human)) return;
+      const foe = a === this.human ? b : a, last = this.fights.get(foe);
+      if (this.players[foe].kind !== 'empire') return;
+      this.fights.set(foe, this.tick);
+      if (last == null || this.tick - last > 900) this.events.push({ k: 'war', a, b });
+    },
+    // True while the human is fighting an empire, and a little after.
+    fighting() {
+      for (const [id, at] of this.fights) if (this.tick - at < 250 && this.players[id].alive) return true;
+      return false;
+    },
+    stepWars() {
+      const h = this.human;
+      if (h && this.tick % 10 === 0) for (const a of this.attacks) if (!a.dead && a.to && (a.from === h || a.to === h)) this.provoke(a.from, a.to);
+    },
+
     // ---------- missiles ----------
     silosReady(p) { let n = 0; for (const s of p.own) if (s.key === 'silo') n += this.ready(s); return n; },
-    // Returns the missile, or an error key.
-    launchNuke(pid, key, t) {
-      const p = this.players[pid], d = UG.NUKE[key];
+    // Returns the missile, or an error key. at: a spot in open space (t is -1 then), for black holes only.
+    launchNuke(pid, key, t, at) {
+      const p = this.players[pid], d = UG.NUKE[key], hole = key === 'blackhole', space = t < 0;
+      if (space && !(hole && at)) return 'no_land';
       if (!this.unlocked(p, key)) return 'locked';
       const silos = p.own.filter(s => s.key === 'silo' && s.level);
       if (!silos.length) return 'need_silo';
       const armed = silos.filter(s => this.ready(s));
       if (!armed.length) return 'reloading';
-      const price = d.price[0], o = this.owner[t];
+      const price = d.price[0], o = space ? 0 : this.owner[t];
       if (p.credits < price) return 'poor';
-      if (o === pid) return 'own_target';
+      if (o === pid && !hole) return 'own_target';
       p.credits -= price;
-      const [tx, ty] = UG.tileXY(this.sys, t), s = this.nearest(armed, tx, ty);
+      const [tx, ty] = space ? at : UG.tileXY(this.sys, t), s = this.nearest(armed, tx, ty);
       this.useCharge(s);
       if (o && this.allied(pid, o)) this.breakAlly(pid, o);
       const len = Math.max(1, Math.hypot(tx - s.x, ty - s.y));
-      const m = { id: this.nextId++, owner: pid, key, t, w: this.sys.worldOf[t], to: o, sx: s.x, sy: s.y, tx, ty, len, d: 0, x: s.x, y: s.y, a: 0, dead: false };
+      const m = { id: this.nextId++, owner: pid, key, t, w: space ? -1 : this.sys.worldOf[t], to: o, sx: s.x, sy: s.y, tx, ty, len, d: 0, x: s.x, y: s.y, a: 0, dead: false };
       this.missiles.push(m);
+      this.provoke(pid, o);
       const hit = o === this.human || (this.human && this.nukeHits(m, this.human));
       if (hit && pid !== this.human) this.events.push({ k: 'nukeIn', x: p.name, n: key });
       else if (pid !== this.human && key !== 'atomic') this.events.push({ k: 'nukeSeen', x: p.name, s: key });
       return m;
     },
     nukeHits(m, id) {
-      for (const s of this.players[id].own) if (s.w === m.w && Math.hypot(s.x - m.tx, s.y - m.ty) < UG.NUKE[m.key].outer) return true;
+      for (const s of this.players[id].own) if ((s.w === m.w || m.key === 'blackhole') && Math.hypot(s.x - m.tx, s.y - m.ty) < UG.NUKE[m.key].outer) return true;
       return false;
     },
     // Where the missile is after flying a share f of the way: a shallow arc.
@@ -188,6 +210,7 @@
       return [m.sx + (m.tx - m.sx) * f + nx * h * side, m.sy + (m.ty - m.sy) * f + ny * h * side];
     },
     stepMissiles() {
+      this.stepWars();
       for (const m of this.missiles) {
         if (m.dead) continue;
         m.d += UG.NUKE[m.key].speed;
@@ -244,7 +267,7 @@
     explode(m) {
       const d = UG.NUKE[m.key], w = this.sys.worlds[m.w], loc = m.t - w.base, cx = loc % w.D;
       const hurt = this.blast(w, cx, (loc - cx) / w.D, d.outer, d.inner, m.owner);
-      this.booms.push({ x: m.tx, y: m.ty, r: d.outer, t: this.tick, nuke: m.key !== 'meteor' });
+      this.booms.push({ x: m.tx, y: m.ty, r: d.outer, t: this.tick, nuke: m.key !== 'meteor', key: m.key });
       if (hurt.has(this.human) && m.owner && m.owner !== this.human) this.events.push({ k: 'nukeHit', x: this.players[m.owner].name });
       if (m.owner === this.human) this.events.push({ k: 'nukeDone', n: m.key });
     },

@@ -55,7 +55,17 @@
     return y < 2 || (x + 40 - y) % 13 === 0 ? 'l' : 'b';
   }, [[0, 10], [1, 10], [5, 8], [6, 8], [9, 6]]);
   ART.sat = { rows: ['.......ogwgo.......', 'oooooo.ogbgo.oooooo', 'ollllo.obybo.ollllo', 'oddddoooobooooddddo', '.......ooo.........'.slice(0, 19)], flames: [] };
-  ART.blackhole = { rows: ['dbbwwvvvvwwwwvvo', 'dbbwwvvvvwwwwvvo', 'obwwwvvvwwwvvvo.', 'ddoooooooooooo..', 'doo.............', 'oo..............'], flames: [[0, 10], [1, 8], [2, 4]] };
+// the two bombs: a slim dart and a fat, finned monster
+  ART.atomic = { rows: ['gdbwwwwwwdyyyo', 'odbbbbbbbdyyo.', 'dboooooooooo..', 'doo...........'], flames: [[0, 8], [1, 5]] };
+  ART.hydrogen = shape(30, 9, (x, y) => {
+    if (x < 7 && y > 4.4) return y < 8.6 - x * 0.5 ? (y > 7 ? 'r' : 'b') : '.';
+    const r = x < 3 ? 3.6 : x < 20 ? 5.4 : 5.4 * Math.sqrt(Math.max(0, 1 - ((x - 20) / 10) ** 2));
+    if (y > r) return '.';
+    if (x < 3) return 'g';
+    if (x > 21) return y < 1.6 ? 'y' : 'r';
+    if (x === 20 || x === 21 || x === 9 || x === 10) return (x + Math.round(y)) % 4 < 2 ? 'y' : 'd';
+    return y < 2 ? 'w' : y < 4 ? 'b' : 'd';
+  }, [[0, 10], [1, 10], [2, 8], [3, 6]]);
 
   // Honeycomb for shield domes, tinted by the owner's colour.
   const combs = {};
@@ -257,6 +267,7 @@
 
     // A dark core, a thin ring of bent light and matter spiralling in, all on a coarse grid.
     drawHole(h, ox, oy, z, now) {
+      this.holeDust(h);
       const ctx = this.ctx, x = ox + h.x * z, y = oy + h.y * z, R = h.r * z;
       if (R < 2 || x < -R * 3 || y < -R * 3 || x > this.cv.width + R * 3 || y > this.cv.height + R * 3) return;
       const q = Math.max(2, Math.min(7, R / 18));

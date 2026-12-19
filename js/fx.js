@@ -166,6 +166,76 @@
       this.emit(x + rand(-3, 3), y + rand(-3, 3), { vx: rand(-0.004, 0.004), vy: rand(-0.012, -0.004), life: 900, s: 1.6, grow: 0.003, c: Math.random() < 0.3 ? '#ff8a3a' : '#5a5660', a: 0.75 });
     },
 
+    // ---------- missiles ----------
+    // Each kind flies in its own way: a quick dart, a heavy rocket in fire and smoke, an orb that bends light.
+    drawMissile(m, f, ox, oy, z, now, seen) {
+      const ctx = this.ctx, [ax, ay] = this.at(m), x = ox + ax * z, y = oy + ay * z, dt = this.dt, back = [-Math.cos(m.a), -Math.sin(m.a)];
+      const near = seen(x, y, 60), often = ms => near && Math.random() < dt / ms;
+      if (!m.lit) {
+        m.lit = true;
+        if (this.fresh && m.key !== 'meteor') {
+          const big = m.key === 'hydrogen', hole = m.key === 'blackhole';
+          this.burst(m.sx, m.sy, big ? 34 : 16, { v: big ? 0.03 : 0.02, life: big ? 1500 : 900, s: big ? 2 : 1.2, grow: 0.002, c: hole ? ['#7a3cff', '#c79aff', '#3a1a80'] : ['#d9dbe4', '#a9acb8', '#7f828f'], a: 0.6, drag: 0.003 });
+          this.burst(m.sx, m.sy, big ? 24 : 12, { v: 0.04, life: 420, s: 0.9, c: hole ? ['#e6ccff', '#b070ff'] : ['#fff3c0', '#ffb040'], glow: true, drag: 0.003 });
+        }
+      }
+      if (m.key === 'meteor') {
+        this.trail(m, ax, ay, 9 * Math.max(0.7, z * 0.6), '#ff8a3a', z, now, 18);
+        if (often(45)) this.emit(ax, ay, { vx: back[0] * 0.01 + rand(-0.006, 0.006), vy: back[1] * 0.01 + rand(-0.006, 0.006), life: 700, s: 1.1, c: '#ffb45a', glow: true });
+        if (!near) return;
+        const s = UG.clamp(z * 11, 9, 46);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(now / 400 + m.id); this.crisp(1);
+        ctx.drawImage(this.art.rocks, m.rock * 24, 0, 24, 24, -s / 2, -s / 2, s, s); ctx.restore();
+        return;
+      }
+      if (m.key === 'atomic') {
+        this.trail(m, ax, ay, 3.2 * Math.max(0.8, z * 0.6), '#a9dcff', z, now, 16);
+        if (often(50)) this.emit(ax + back[0] * 5, ay + back[1] * 5, { vx: rand(-0.002, 0.002), vy: rand(-0.002, 0.002), life: 900, s: 0.8, grow: 0.0012, c: '#e6ecf7', a: 0.5 });
+        if (near) this.place(UG.shipSprite('atomic', '#ffffff', (now / 60 | 0) % 2), x, y, m.a, UG.clamp(z * 0.7, 1, 2.4));
+        return;
+      }
+      if (m.key === 'hydrogen') {
+        this.trail(m, ax, ay, 12 * Math.max(0.7, z * 0.6), '#ff5a1c', z, now, 26);
+        if (often(26)) this.emit(ax + back[0] * 12 + rand(-2, 2), ay + back[1] * 12 + rand(-2, 2), { vx: back[0] * 0.008 + rand(-0.004, 0.004), vy: back[1] * 0.008 + rand(-0.004, 0.004), life: 2200, s: 2.4, grow: 0.0028, c: Math.random() < 0.4 ? '#4a4650' : '#77727e', a: 0.55 });
+        if (often(34)) this.emit(ax + back[0] * 12, ay + back[1] * 12, { vx: back[0] * 0.03 + rand(-0.012, 0.012), vy: back[1] * 0.03 + rand(-0.012, 0.012), life: 520, s: 1.3, c: Math.random() < 0.5 ? '#ffd27a' : '#ff8a2a', glow: true });
+        if (!near) return;
+        const k = UG.clamp(z * 0.95, 1.5, 3.6), nose = 13 * k, on = Math.sin(now / 90) > 0;
+        this.place(UG.shipSprite('hydrogen', '#ffffff', (now / 60 | 0) % 2), x, y, m.a, k);
+        // the warning light on its nose
+        if (on) {
+          const lx = x + Math.cos(m.a) * nose, ly = y + Math.sin(m.a) * nose, R = 13 * k, gr = ctx.createRadialGradient(lx, ly, 0, lx, ly, R);
+          gr.addColorStop(0, 'rgba(255,120,100,0.95)'); gr.addColorStop(0.3, 'rgba(255,50,40,0.45)'); gr.addColorStop(1, 'rgba(255,20,20,0)');
+          ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gr; ctx.fillRect(lx - R, ly - R, R * 2, R * 2); ctx.globalCompositeOperation = 'source-over';
+        }
+        return;
+      }
+      // the seed of a black hole: no rocket at all
+      this.trail(m, ax, ay, 9 * Math.max(0.7, z * 0.6), '#8a3cff', z, now, 30);
+      if (often(22)) { const a = Math.random() * 6.283, d = rand(9, 17), v = -d / 420; this.emit(ax + Math.cos(a) * d, ay + Math.sin(a) * d, { vx: Math.cos(a + 0.9) * v, vy: Math.sin(a + 0.9) * v, life: 420, s: 0.8, c: Math.random() < 0.5 ? '#d9b0ff' : '#9a55ff', glow: true }); }
+      if (!near) return;
+      const r = UG.clamp(z * 4.2, 6, 17) * (1 + 0.06 * Math.sin(now / 70)), G = r * 3.6, gr = ctx.createRadialGradient(x, y, r * 0.5, x, y, G);
+      gr.addColorStop(0, 'rgba(190,120,255,0.95)'); gr.addColorStop(0.35, 'rgba(130,50,255,0.4)'); gr.addColorStop(1, 'rgba(80,10,200,0)');
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gr; ctx.fillRect(x - G, y - G, G * 2, G * 2); ctx.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.translate(x, y);
+      for (let i = 0; i < 3; i++) {
+        ctx.rotate(now / (260 + i * 90) * (i % 2 ? -1 : 1));
+        ctx.strokeStyle = ['#f3e2ff', '#c48bff', '#8a4dff'][i]; ctx.lineWidth = Math.max(1.5, r * 0.22); ctx.globalAlpha = 0.9 - i * 0.2;
+        ctx.beginPath(); ctx.ellipse(0, 0, r * (1.5 + i * 0.35), r * (0.55 + i * 0.1), 0, 0, 4.4); ctx.stroke();
+      }
+      ctx.restore();
+      ctx.globalAlpha = 1; ctx.lineWidth = 1;
+      this.circle(x, y, r * 0.85, '#ffffff', Math.max(1.5, r * 0.16), null, '#050208');
+    },
+    // Dust streams towards a black hole from as far as it can drag ships.
+    holeDust(h) {
+      if (h.age > 62) return;
+      for (let i = 0; i < 3; i++) {
+        if (Math.random() > this.dt / 16) continue;
+        const a = Math.random() * 6.283, d = rand(h.r + 20, UG.HOLE_PULL), v = -d / 900, c = Math.cos(a), q = Math.sin(a);
+        this.emit(h.x + c * d, h.y + q * d, { vx: c * v - q * v * 0.55, vy: q * v + c * v * 0.55, life: 760, s: 0.9, c: ['#c79aff', '#8a5cff', '#f0dcff', '#6a3ad0'][i + (Math.random() < 0.5 ? 1 : 0)], glow: true });
+      }
+    },
+
     // ---------- buildings ----------
     // Pops in when placed, bounces at every new level. Returns the scale to draw it with.
     popScale(s, now) {
@@ -253,7 +323,7 @@
         const s = R * (0.17 + rnd(i, 3) * 0.2) * (f < 0.18 ? f / 0.18 : 1 - (f - 0.18) * 0.7);
         if (age > 1 || s < 1) continue;
         ctx.globalAlpha = Math.max(0, Math.min(1, 1.6 * (1 - age)));
-        ctx.fillStyle = age < 0.14 ? '#fffbe6' : age < 0.28 ? '#ffe07a' : age < 0.44 ? '#ff9a2e' : age < 0.6 ? '#d9481c' : age < 0.78 ? '#5b4038' : '#2f2c36';
+        ctx.fillStyle = b.key === 'hydrogen' && age < 0.46 ? (age < 0.16 ? '#ffffff' : age < 0.3 ? '#bdeaff' : '#6db4ff') : age < 0.14 ? '#fffbe6' : age < 0.28 ? '#ffe07a' : age < 0.44 ? '#ff9a2e' : age < 0.6 ? '#d9481c' : age < 0.78 ? '#5b4038' : '#2f2c36';
         const px = Math.round((x + Math.cos(a) * d - s / 2) / q) * q, py = Math.round((y + Math.sin(a) * d - s / 2 - up) / q) * q, w = Math.max(q, Math.round(s / q) * q);
         ctx.fillRect(px, py + q, w, Math.max(q, w - q * 2)); ctx.fillRect(px + q, py, Math.max(q, w - q * 2), w);
       }
@@ -262,6 +332,7 @@
       const ring = (k, w, c) => { const e = Math.min(1, f * k); if (e < 1) this.circle(x, y, R * (0.3 + (1 - Math.pow(1 - e, 2)) * 1.9), `rgba(${c},${0.85 * (1 - e)})`, w); };
       ring(2.2, b.nuke ? 7 : 3, '255,240,205');
       if (b.nuke) ring(1.25, 4, '255,170,90');
+      if (b.key === 'hydrogen') { ring(1.6, 10, '150,215,255'); ring(0.9, 3, '190,230,255'); }
     }
   });
 })(window.UG);
