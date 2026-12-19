@@ -68,6 +68,7 @@
       this.cam = { x: 0, y: 0, z: 0.1 };
       this.game = null;
       this.belt = makeBelt();
+      this.art = ART;
       this.hover = -1;
       this.hoverX = this.hoverY = 0;
       this.marker = -1;
@@ -172,7 +173,7 @@
     // The match moves ten times a second; pictures glide between the last two positions.
     keep() {
       const g = this.game;
-      for (const l of [g.ships, g.traders, g.fleet, g.missiles, g.convoys]) for (const s of l) { s.ox = s.x; s.oy = s.y; }
+      for (const l of [g.ships, g.traders, g.fleet, g.missiles, g.convoys, g.miners, g.doom]) for (const s of l) { s.ox = s.x; s.oy = s.y; }
     }
     at(s) { const a = this.alpha; return s.ox == null ? [s.x, s.y] : [s.ox + (s.x - s.ox) * a, s.oy + (s.y - s.oy) * a]; }
 
@@ -265,6 +266,7 @@
           }
         }
       }
+      this.drawDomes(ox, oy, z, W, H, now);
       this.drawGround(ox, oy, z, W, H);
       if (this.labels) { this.drawLabels(ox, oy, z, W, H); this.drawWorldNames(ox, oy, z, W, H); }
       this.drawShips(ox, oy, z, now);

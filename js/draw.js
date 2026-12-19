@@ -35,15 +35,18 @@
     atomic: { rows: ['dbbwwwwwwrro', 'obwwwwwwrro.', 'doooooooo...', 'oo..........'], flames: [[0, 7], [1, 4]] },
     hydrogen: { rows: ['dbbwwwyywwwwrrro', 'dbbwwwyywwwwrrro', 'obwwwwyywwwrrro.', 'ddoooooooooooo..', 'doo.............', 'oo..............'], flames: [[0, 10], [1, 8], [2, 4]] }
   };
+  UG.SHIP_ART = ART;
+  const MISSILES = ['atomic', 'hydrogen', 'blackhole'];
   const cache = {};
+  UG.shipSprite = sprite;
   function sprite(key, color, frame) {
     const id = key + color + frame;
     if (cache[id]) return cache[id];
     const a = ART[key], n = a.rows.length, L = a.rows[0].length, F = 10, c = document.createElement('canvas'), x = c.getContext('2d'), c0 = UG.hexToRgb(color);
     c.width = L + F; c.height = n * 2 - 1;
     const tone = (k, w) => UG.rgbStr(c0.map(v => Math.round(Math.min(255, v * k + 255 * w))));
-    const missile = key === 'atomic' || key === 'hydrogen';
-    const col = { o: '#0b0c14', b: missile ? '#8a93a8' : tone(0.85, 0), l: tone(0.75, 0.32), d: missile ? '#4a5266' : tone(0.48, 0), w: missile ? '#e9edf7' : '#c9f4ff', g: '#8d95ad', c: '#c79a56', r: '#e23b30', y: '#ffc94d' };
+    const missile = MISSILES.includes(key);
+    const col = { o: '#0b0c14', b: missile ? '#8a93a8' : tone(0.85, 0), l: tone(0.75, 0.32), d: missile ? '#4a5266' : tone(0.48, 0), w: missile ? '#e9edf7' : '#c9f4ff', g: '#8d95ad', c: '#c79a56', r: '#e23b30', y: '#ffc94d', v: '#9a55ff' };
     a.rows.forEach((row, r) => {
       for (let i = 0; i < L; i++) {
         if (!col[row[i]]) continue;
@@ -77,12 +80,12 @@
         const a = i / 36 * Math.PI * 2, q = r * (i % 4 < 2 ? 1 : 0.86);
         x.lineTo(c + Math.cos(a) * q, c + Math.sin(a) * q);
       }
-    } else if (key === 'station') x.arc(c, c, r, 0, Math.PI * 2);
-    else if (key === 'defense') {
+    } else if (key === 'station' || key === 'miner') x.arc(c, c, r, 0, Math.PI * 2);
+    else if (key === 'defense' || key === 'shield') {
       x.moveTo(c - r, c - r); x.lineTo(c + r, c - r); x.lineTo(c + r, c + r * 0.25);
       x.quadraticCurveTo(c + r * 0.8, c + r * 0.8, c, c + r * 1.08);
       x.quadraticCurveTo(c - r * 0.8, c + r * 0.8, c - r, c + r * 0.25);
-    } else if (key === 'mdefense') for (let i = 0; i < 6; i++) x.lineTo(c + Math.cos(i * Math.PI / 3) * r * 1.06, c + Math.sin(i * Math.PI / 3) * r * 1.06);
+    } else if (key === 'mdefense' || key === 'laser') for (let i = 0; i < 6; i++) x.lineTo(c + Math.cos(i * Math.PI / 3) * r * 1.06, c + Math.sin(i * Math.PI / 3) * r * 1.06);
     else if (key === 'silo') { x.moveTo(c, c - r * 1.1); x.lineTo(c + r, c - r * 0.35); x.lineTo(c + r, c + r); x.lineTo(c - r, c + r); x.lineTo(c - r, c - r * 0.35); }
     else {
       const q = r * 0.94, k = s * 0.13;
@@ -103,7 +106,7 @@
     const g = x.createLinearGradient(0, 0, 0, s);
     g.addColorStop(0, 'rgba(255,255,255,0.22)'); g.addColorStop(0.5, 'rgba(255,255,255,0)');
     x.fillStyle = g; x.fill();
-    const k = s * (key === 'defense' || key === 'silo' ? 0.54 : 0.6) / 512;
+    const k = s * (key === 'defense' || key === 'shield' || key === 'silo' ? 0.54 : 0.6) / 512;
     x.translate(s / 2 - 256 * k, s / 2 - 256 * k + (key === 'silo' ? s * 0.05 : key === 'defense' ? -s * 0.03 : 0));
     x.scale(k, k);
     x.fillStyle = off ? '#e2e4ea' : '#ffffff';
@@ -219,7 +222,7 @@
           ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ox + s.px * z, oy + s.py * z); ctx.stroke(); ctx.setLineDash([]);
         }
         if (!seen(x, y, 60)) continue;
-        const k = UG.clamp(z * 0.72, mine ? 1 : 0.55, 2.6), big = s.key === 'destroyer' ? 17 : 12;
+        const k = s.key === 'drone' ? UG.clamp(z * 0.6, 0.6, 2) : UG.clamp(z * 0.72, mine ? 1 : 0.55, 2.6), big = { destroyer: 17, barge: 15, superd: 26, drone: 5 }[s.key] || 12;
         this.place(sprite(s.key, g.players[s.owner].color, fr), x, y, s.a, k);
         if (sel) this.circle(x, y, big * k + 8, '#6ee1ff', 2);
         if (mine || s.hull < s.max) {
@@ -245,20 +248,26 @@
       for (const m of g.missiles) {
         if (m.dead) continue;
         const d = UG.NUKE[m.key], f = Math.min(1, m.d / m.len), mine = m.owner === me, danger = m.to === me;
-        if (mine || danger || z > 0.6) {
+        if (m.key !== 'meteor' ? mine || danger || z > 0.6 : danger) {
           const r = d.outer * z, pulse = 0.55 + 0.45 * Math.sin(now / 130), tx = ox + m.tx * z, ty = oy + m.ty * z;
           if (seen(tx, ty, r)) this.circle(tx, ty, Math.max(6, r), `rgba(255,80,70,${pulse})`, 2, [6, 5], 'rgba(255,60,50,0.10)');
         }
         for (let i = 1; i <= 16; i++) {
           const q = f - i * 5 / m.len;
           if (q < 0) break;
-          const [px, py] = g.arcAt(m, q), s = Math.max(1.5, (m.key === 'hydrogen' ? 4.5 : 3) * Math.max(0.6, z * 0.5)) * (1 - i / 20);
+          const [px, py] = g.arcAt(m, q), s = Math.max(1.5, (m.key === 'atomic' ? 3 : 4.5) * Math.max(0.6, z * 0.5)) * (1 - i / 20);
           ctx.fillStyle = i < 4 ? '#ffe9a0' : i < 8 ? '#ff9a32' : `rgba(150,150,160,${0.6 - i * 0.03})`;
           ctx.fillRect(ox + px * z - s / 2, oy + py * z - s / 2, s, s);
         }
         const [ax, ay] = this.at(m), x = ox + ax * z, y = oy + ay * z;
-        if (seen(x, y, 40)) this.place(sprite(m.key, '#ffffff', fr), x, y, m.a, UG.clamp(z * 0.85, 1.1, 3));
+        if (!seen(x, y, 40)) continue;
+        if (m.key === 'meteor') {
+          const s = UG.clamp(z * 11, 9, 46);
+          ctx.save(); ctx.translate(x, y); ctx.rotate(now / 400 + m.id); this.crisp(1);
+          ctx.drawImage(this.art.rocks, m.rock * 24, 0, 24, 24, -s / 2, -s / 2, s, s); ctx.restore();
+        } else this.place(sprite(m.key, '#ffffff', fr), x, y, m.a, UG.clamp(z * 0.85, 1.1, 3));
       }
+      this.drawArms(ox, oy, z, W, H, now);
       for (const b of g.booms) this.boom(b, ox, oy, z, now);
       // money earned
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
@@ -282,6 +291,11 @@
       if (f >= 1) return;
       const x = ox + b.x * z, y = oy + b.y * z, R = b.r * z, q = Math.max(2, Math.min(10, R / 14));
       if (x < -R * 2 || y < -R * 2 || x > this.cv.width + R * 2 || y > this.cv.height + R * 2) return;
+      if (b.shield || b.warp) {
+        const c = b.warp ? '190,140,255' : '190,235,255';
+        this.circle(x, y, R * (0.5 + f * 2), `rgba(${c},${1 - f})`, 3, null, `rgba(${c},${0.35 * (1 - f)})`);
+        return;
+      }
       const n = b.nuke ? 70 : 22;
       for (let i = 0; i < n; i++) {
         const a = rnd(i, 1) * Math.PI * 2, far = Math.sqrt(rnd(i, 2)), grow = 1 - Math.pow(1 - Math.min(1, f * 2.6), 3), d = far * R * 1.05 * grow, age = f * 1.25 - far * 0.18 + rnd(i, 4) * 0.12;
@@ -305,7 +319,7 @@
         this.circle(x, y, 8 + f * 26, `rgba(110,225,255,${1 - f})`, 3);
         this.circle(x, y, 3, `rgba(110,225,255,${1 - f})`, 2);
       }
-      const rangeOf = s => (s.key === 'defense' ? UG.DEFENSE_RANGE : s.key === 'mdefense' ? UG.samRange(Math.max(1, s.level)) : 0);
+      const rangeOf = s => (s.key === 'defense' ? UG.DEFENSE_RANGE : s.key === 'mdefense' ? UG.samRange(Math.max(1, s.level)) : s.key === 'shield' ? UG.shieldRange(Math.max(1, s.level)) : 0);
       const h = g.players[g.human];
       if (!o || !h) {
         // show what the building under the mouse covers
@@ -313,7 +327,7 @@
         if (s && rangeOf(s)) this.circle(ox + s.x * z, oy + s.y * z, rangeOf(s) * z, UG.rgbStr(g.players[s.owner].rgb, 0.9), 2);
         return;
       }
-      if (o.x == null) return;
+      if (o.x == null || this.drawArmTool(o, ox, oy, z, now)) return;
       const mx = ox + o.x * z, my = oy + o.y * z;
       if (o.type === 'build') {
         for (const s of h.own) if (s.key === o.key && rangeOf(s)) this.circle(ox + s.x * z, oy + s.y * z, rangeOf(s) * z, 'rgba(255,255,255,0.35)', 1.5, [5, 5]);

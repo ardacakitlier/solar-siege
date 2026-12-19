@@ -42,17 +42,18 @@
       this.blasts = [];
     },
     initPlayerBuild(p) {
-      Object.assign(p, { n: {}, cols: 0, posts: [], own: [], lanes: [], netDirty: false, earn: 0, income: 1000, allies: new Map(), traitor: -1, shy: -1, nextBuild: 0 });
+      Object.assign(p, { n: {}, cols: 0, posts: [], own: [], lanes: [], netDirty: false, earn: 0, income: 1000, allies: new Map(), traitor: -1, shy: -1, nextBuild: 0, peak: 0, reinf: 0 });
     },
     pay(p, amount) { p.credits += amount; p.earn += amount; },
 
     // ---------- structures ----------
     countOf(p, key) {
+      if (key === 'orbital' || key === 'dyson') { let n = 0; for (const s of key === 'orbital' ? this.sats : this.dysons) if (!s.dead && s.owner === p.id) n++; return n; }
       if (UG.UNIT[key]) { let n = 0; for (const s of this.fleet) if (!s.dead && s.owner === p.id && s.key === key) n++; return n; }
       return p.n[key] || 0;
     },
     priceOf(p, key) {
-      const d = UG.STRUCT[key] || UG.UNIT[key] || UG.NUKE[key], i = UG.NUKE[key] ? 0 : this.countOf(p, key);
+      const d = UG.STRUCT[key] || UG.UNIT[key] || UG.NUKE[key] || UG.SPACE[key], i = UG.STRUCT[key] || UG.UNIT[key] ? this.countOf(p, key) : 0;
       return d.price[Math.min(i, d.price.length - 1)];
     },
     recount(p) {
@@ -67,6 +68,9 @@
     },
     // Where a click on tile t would build: { at, up } or { why }. up = the structure that gets a level.
     plan(p, key, t) {
+      const kind = UG.STRUCT[key];
+      if (!this.unlocked(p, key)) return { why: 'locked' };
+      if (kind.one && this.countOf(p, key)) return { why: 'one_only' };
       if (t < 0 || this.owner[t] !== p.id) return { why: 'not_own' };
       const S = this.sys, w = S.worldOf[t], [x, y] = UG.tileXY(S, t), here = { x, y };
       let near = null, nd = Infinity, up = null, ud = Infinity;
@@ -76,12 +80,12 @@
         if (d < nd) { nd = d; near = s; }
         if (s.key === key && d < ud) { ud = d; up = s; }
       }
-      if (up && ud <= MERGE && UG.STRUCT[key].levels) {
+      if (up && ud <= MERGE && kind.levels) {
         if (up.busy) return { why: 'busy' };
-        if (up.level >= UG.MAX_LEVEL) return { why: 'max_level' };
+        if (up.level >= (kind.max || UG.MAX_LEVEL)) return { why: 'max_level' };
         return { at: up.t, up };
       }
-      if (key === 'station') {
+      if (kind.edge) {
         let best = -1, bd = EDGE * EDGE;
         for (const r of S.worlds[w].rim) {
           if (this.owner[r] !== p.id || this.structAt.has(r)) continue;
@@ -339,11 +343,13 @@
       const want = [['factory', Math.min(8, 1 + T / 3500)], ['colony', Math.min(22, 1 + T / 1500)], ['station', Math.min(10, T / 2600)], ['defense', Math.min(9, T / 4200)],
         ['silo', T > 6000 ? Math.min(3, T / 15000 + 0.6) : 0], ['mdefense', T > 7000 ? Math.min(4, T / 14000) : 0], ['starship', Math.min(lv, 4, T / 6500)], ['destroyer', p.credits > 9 * M ? Math.min(lv, 1) : 0]];
       let best = null, bs = 1;
+      want.push(...this.aiWants(p, T, n));
       for (const [k, w] of want) { const r = n(k) / Math.max(0.01, w); if (w >= 1 && r < bs) { bs = r; best = k; } }
       if (!best || p.credits < this.priceOf(p, best)) return;
       for (let i = 0; i < 6; i++) {
-        const t = this.randomOwn(p, best === 'station');
+        const t = this.randomOwn(p, !!(UG.STRUCT[best] && UG.STRUCT[best].edge));
         if (t < 0) continue;
+        if (UG.SPACE[best]) { this.buildSpace(p.id, best, this.sys.worldOf[t]); return; }
         if (UG.UNIT[best]) { const [x, y] = UG.tileXY(this.sys, t); this.buyShip(p.id, best, x, y); return; }
         if (typeof this.build(p.id, best, t) === 'object') return;
       }

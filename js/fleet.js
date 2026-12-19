@@ -17,11 +17,13 @@
     stationsOf(p) { return p.own.filter(s => s.key === 'station' && s.level); },
     // Two ships for every station level, up to a dozen.
     fleetCap(p) { let n = 0; for (const s of this.stationsOf(p)) n += s.level * 2; return Math.min(UG.FLEET_MAX, n); },
-    fleetOf(id) { return this.fleet.filter(s => !s.dead && s.owner === id); },
+    // Drones belong to their carrier and take no slot.
+    fleetOf(id) { return this.fleet.filter(s => !s.dead && s.owner === id && s.key !== 'drone'); },
     nearest(list, x, y) { let b = null, bd = Infinity; for (const s of list) { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; b = s; } } return b; },
     // Buys a ship at the station nearest to (x, y) and sends it there. Returns the ship or an error key.
     buyShip(pid, key, x, y) {
       const p = this.players[pid], u = UG.UNIT[key], st = this.stationsOf(p);
+      if (!this.unlocked(p, key)) return 'locked';
       if (!st.length) return 'need_station';
       if (this.fleetOf(pid).length >= this.fleetCap(p)) return 'fleet_full';
       const price = this.priceOf(p, key);
@@ -50,11 +52,12 @@
       return !this.protectedNow() && (a === h || this.diff !== UG.DIFF.relaxed || this.atWar(a, b));
     },
     findFoe(s) {
+      if (!s.dmg) return null;
       let best = null, bs = Infinity;
       const look = (list, kind, reach, bonus) => {
         for (const o of list) {
           const id = kind === 'drop' ? o.from : o.owner;
-          if (o.dead || !this.hostile(s.owner, id) || (kind === 'trade' && o.to.owner === s.owner)) continue;
+          if (o.dead || !this.hostile(s.owner, id) || (o.to && o.to.owner === s.owner)) continue;
           const d = dist(s, o);
           if (d < reach && d - bonus < bs) { bs = d - bonus; best = { o, kind }; }
         }
@@ -62,6 +65,9 @@
       look(this.fleet, 'war', SIGHT, 60);
       look(this.ships, 'drop', SIGHT, 80);
       look(this.traders, 'trade', SIGHT * 0.75, 0);
+      look(this.miners, 'trade', SIGHT * 0.75, 0);
+      look(this.dysons, 'war', SIGHT, 20);
+      look(this.doom, 'war', SIGHT * 1.5, 120);
       return best;
     },
     stepFleet() {
@@ -71,7 +77,7 @@
         const p = this.players[s.owner];
         if (!p.alive) { s.dead = true; continue; }
         let gx = s.px, gy = s.py;
-        if (s.state !== 'back' && s.hull < s.max * 0.35 && this.stationsOf(p).length) { s.state = 'back'; s.foe = null; if (s.owner === this.human) this.events.push({ k: 'shipBack', s: s.key }); }
+        if (s.state !== 'back' && s.key !== 'drone' && s.hull < s.max * 0.35 && this.stationsOf(p).length) { s.state = 'back'; s.foe = null; if (s.owner === this.human) this.events.push({ k: 'shipBack', s: s.key }); }
         if (s.state === 'back') {
           const st = this.nearest(this.stationsOf(p), s.x, s.y);
           if (!st) s.state = 'move';
@@ -110,7 +116,7 @@
     },
     fire(s, f) {
       const o = f.o, me = this.human, p = this.players[s.owner];
-      this.shots.push({ x: s.x, y: s.y, tx: o.x, ty: o.y, t: this.tick, c: p.color, big: s.key === 'destroyer' });
+      this.shots.push({ x: s.x, y: s.y, tx: o.x, ty: o.y, t: this.tick, c: p.color, big: s.key === 'destroyer' || s.key === 'superd', k: s.key });
       if (f.kind === 'trade') {
         o.dead = true;
         this.pay(p, o.value);
@@ -126,11 +132,14 @@
         if (o.from === me) this.events.push({ k: 'lostDrop', x: p.name });
         return;
       }
-      o.hull -= s.dmg * (1 + s.rank * 0.2);
+      // a shield barge of the target's side softens the hit
+      const cover = o.key !== 'barge' && this.fleet.some(b => !b.dead && b.key === 'barge' && (b.owner === o.owner || this.allied(b.owner, o.owner)) && dist(b, o) < UG.BARGE_RANGE);
+      o.hull -= s.dmg * (1 + s.rank * 0.2) * (cover ? 0.7 : 1);
       if (o.hull > 0) return;
       o.dead = true;
-      this.booms.push({ x: o.x, y: o.y, r: 12, t: this.tick });
+      this.booms.push({ x: o.x, y: o.y, r: o.key === 'drone' ? 5 : o.key === 'pdest' || o.key === 'dyson' ? 30 : 12, t: this.tick });
       this.kill(s);
+      if (o.key === 'drone') return;
       if (s.owner === me) this.events.push({ k: 'sank', s: o.key, x: this.players[o.owner].name });
       if (o.owner === me) this.events.push({ k: 'lostShip', s: o.key, x: p.name });
     },
@@ -147,6 +156,7 @@
     // Returns the missile, or an error key.
     launchNuke(pid, key, t) {
       const p = this.players[pid], d = UG.NUKE[key];
+      if (!this.unlocked(p, key)) return 'locked';
       const silos = p.own.filter(s => s.key === 'silo' && s.level);
       if (!silos.length) return 'need_silo';
       const armed = silos.filter(s => this.ready(s));
@@ -163,7 +173,7 @@
       this.missiles.push(m);
       const hit = o === this.human || (this.human && this.nukeHits(m, this.human));
       if (hit && pid !== this.human) this.events.push({ k: 'nukeIn', x: p.name, n: key });
-      else if (pid !== this.human && key === 'hydrogen') this.events.push({ k: 'nukeSeen', x: p.name });
+      else if (pid !== this.human && key !== 'atomic') this.events.push({ k: 'nukeSeen', x: p.name, s: key });
       return m;
     },
     nukeHits(m, id) {
@@ -172,7 +182,7 @@
     },
     // Where the missile is after flying a share f of the way: a shallow arc.
     arcAt(m, f) {
-      const h = Math.sin(Math.PI * f) * Math.min(120, m.len * 0.16), nx = (m.ty - m.sy) / m.len, ny = -(m.tx - m.sx) / m.len, side = ny > 0 ? -1 : 1;
+      const h = m.key === 'meteor' ? 0 : Math.sin(Math.PI * f) * Math.min(120, m.len * 0.16), nx = (m.ty - m.sy) / m.len, ny = -(m.tx - m.sx) / m.len, side = ny > 0 ? -1 : 1;
       return [m.sx + (m.tx - m.sx) * f + nx * h * side, m.sy + (m.ty - m.sy) * f + ny * h * side];
     },
     stepMissiles() {
@@ -183,11 +193,12 @@
         m.a = Math.atan2(y - m.y, x - m.x);
         m.x = x; m.y = y;
         if (m.len - m.d < 130 && this.intercept(m)) continue;
-        if (f >= 1) { m.dead = true; this.explode(m); }
+        if (f >= 1) { m.dead = true; if (m.key === 'blackhole') this.openHole(m); else this.explode(m); }
       }
       if (this.tick % 10 === 0) this.missiles = this.missiles.filter(m => !m.dead);
     },
     intercept(m) {
+      if (m.key === 'blackhole') return false;
       for (const s of this.structs) {
         if (s.dead || s.key !== 'mdefense' || s.w !== m.w || !s.level || s.owner === m.owner || this.allied(s.owner, m.owner)) continue;
         if (Math.hypot(s.x - m.tx, s.y - m.ty) > UG.samRange(s.level) || !this.useCharge(s)) continue;
@@ -200,34 +211,39 @@
       }
       return false;
     },
-    explode(m) {
-      const S = this.sys, d = UG.NUKE[m.key], w = S.worlds[m.w], loc = m.t - w.base, cx = loc % w.D, cy = (loc - cx) / w.D;
-      const mark = 1 + this.nextId++ % 250, tiles = [], hurt = new Map();
-      this.hitBy = m.owner;
+    // Clears the land within `outer` tiles of a spot: everything inside `inner`, then less and less.
+    // Returns how many tiles each faction lost. clean: leaves no radiation.
+    blast(w, cx, cy, outer, inner, by, clean) {
+      const S = this.sys, mark = 1 + this.nextId++ % 250, tiles = [], hurt = new Map(), X = w.cx - w.r + cx, Y = w.cy - w.r + cy;
+      this.hitBy = by;
       for (const s of this.structs) {
-        if (s.dead || s.w !== m.w || Math.hypot(s.x - m.tx, s.y - m.ty) > d.outer * 0.85) continue;
+        if (s.dead || s.w !== w.id || Math.hypot(s.x - X, s.y - Y) > Math.max(inner, outer * 0.85) + 1) continue;
         if (s.owner === this.human) this.events.push({ k: 'lost', s: s.key });
         this.destroyStruct(s);
       }
-      for (let y = Math.max(0, cy - d.outer); y <= Math.min(w.D - 1, cy + d.outer); y++) {
-        for (let x = Math.max(0, cx - d.outer); x <= Math.min(w.D - 1, cx + d.outer); x++) {
+      for (let y = Math.max(0, cy - outer); y <= Math.min(w.D - 1, cy + outer); y++) {
+        for (let x = Math.max(0, cx - outer); x <= Math.min(w.D - 1, cx + outer); x++) {
           const t = w.base + y * w.D + x, r = Math.hypot(x - cx, y - cy);
-          if (!S.solid[t] || r > d.outer || (r > d.inner && this.rng.next() < 0.35 + 0.65 * (r - d.inner) / (d.outer - d.inner))) continue;
+          if (!S.solid[t] || r > outer || (r > inner && this.rng.next() < 0.35 + 0.65 * (r - inner) / (outer - inner))) continue;
           const o = this.owner[t];
           if (o) {
             const q = this.players[o], loss = q.troops / Math.max(1, q.tiles) * 1.5;
             q.troops = Math.max(0, q.troops - loss);
             hurt.set(o, (hurt.get(o) || 0) + 1);
           }
-          this.fallout[t] = mark;
-          tiles.push(t);
-          if (o) this.setOwner(t, 0); else this.dirty.push(t);
+          if (!clean) { this.fallout[t] = mark; tiles.push(t); }
+          if (o) this.setOwner(t, 0); else if (!clean) this.dirty.push(t);
         }
       }
       this.hitBy = 0;
-      this.blasts.push({ mark, tiles, until: this.tick + 900 });
-      this.booms.push({ x: m.tx, y: m.ty, r: d.outer, t: this.tick, nuke: true });
-      if (hurt.has(this.human) && m.owner !== this.human) this.events.push({ k: 'nukeHit', x: this.players[m.owner].name });
+      if (tiles.length) this.blasts.push({ mark, tiles, until: this.tick + 900 });
+      return hurt;
+    },
+    explode(m) {
+      const d = UG.NUKE[m.key], w = this.sys.worlds[m.w], loc = m.t - w.base, cx = loc % w.D;
+      const hurt = this.blast(w, cx, (loc - cx) / w.D, d.outer, d.inner, m.owner);
+      this.booms.push({ x: m.tx, y: m.ty, r: d.outer, t: this.tick, nuke: m.key !== 'meteor' });
+      if (hurt.has(this.human) && m.owner && m.owner !== this.human) this.events.push({ k: 'nukeHit', x: this.players[m.owner].name });
       if (m.owner === this.human) this.events.push({ k: 'nukeDone', n: m.key });
     },
 
@@ -237,6 +253,9 @@
       if (!mine.length || this.rng.next() > 0.06) return;
       // guard a random station of their own, now and then hunt near someone else's
       const own = this.stationsOf(p), raid = this.rng.next() < 0.3 * this.diff.aggro;
+      // a planet destroyer on its way, or a rival's Dyson sphere, is worth a trip
+      const doom = this.doom.find(d => !d.dead && this.hostile(p.id, d.owner) && p.pw[d.w]), sphere = raid && this.dysons.find(d => !d.dead && this.hostile(p.id, d.owner) && d.owner !== this.human);
+      if (doom || (sphere && this.rng.next() < 0.4)) { const o = doom || sphere; this.sendShips(mine.map(s => s.id), o.x, o.y); return; }
       const pool = raid ? this.structs.filter(s => !s.dead && s.key === 'station' && s.level && this.hostile(p.id, s.owner)) : own;
       if (!pool.length) return;
       const at = this.rng.pick(pool), w = this.sys.worlds[at.w], a = Math.atan2(at.y - w.cy, at.x - w.cx);

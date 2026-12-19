@@ -1,6 +1,6 @@
 'use strict';
 // The match: factions, troops, attacks, dropships and the bots. Display units throughout.
-// build.js and fleet.js add structures, trade, alliances, warships and missiles.
+// build.js, fleet.js and arsenal.js add structures, trade, alliances, warships, missiles and the late tools.
 (function (UG) {
   const TICK = UG.TICKS_PER_SEC = 10;
   UG.WIN_SHARE = 0.8;
@@ -88,6 +88,7 @@
       this.hitBy = 0;          // who set off the blast that is clearing land right now
       this.initBuild();
       this.initFleet();
+      this.initArsenal();
       this.spawnAI();
     }
 
@@ -527,6 +528,7 @@
       this.stepBuild();
       this.stepFleet();
       this.stepMissiles();
+      this.stepArsenal();
       for (const a of this.attacks) if (!a.dead) this.stepAttack(a);
       this.stepShips();
       for (let i = 1; i < this.players.length; i++) {
@@ -538,6 +540,7 @@
         if (this.tick >= p.nextBuild) { p.nextBuild = this.tick + Math.round((24 + this.rng.int(26)) / this.diff.aggro); this.aiBuild(p); }
         this.aiFleet(p);
         this.aiNuke(p);
+        this.aiArms(p);
       }
       this.attacks = this.attacks.filter(a => !a.dead);
       if (this.tick % 20 === 0) this.ships = this.ships.filter(s => !s.dead);

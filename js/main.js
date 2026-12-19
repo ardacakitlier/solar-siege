@@ -33,6 +33,7 @@
     app.ren.fitAll();
     UI.modal(null); UI.closeRing(); UI.banner(null); UI.bigtext(null); UI.hideTip();
     show('hud', false); show('menu', true); show('shade', true);
+    UG.Snd.music('menu');
     UI.menu();
   }
 
@@ -52,6 +53,7 @@
     UI.reset();
     UI.modal(null); UI.closeRing(); UI.bigtext(null);
     show('menu', false); show('shade', false); show('hud', false);
+    UG.Snd.music('match');
     UI.banner(`<div><b>${t('choose_t')}</b><small>${t('choose_d')}</small></div>`);
   }
 
@@ -79,6 +81,7 @@
   // ---------- the loop ----------
   let last = performance.now(), acc = 0, hudT = 0;
   function frame(now) {
+    requestAnimationFrame(frame); // asked for first, so one bad frame can never stop the game
     const dt = Math.min(250, now - last);
     last = now;
     const g = app.game;
@@ -105,6 +108,7 @@
         const evs = g.events.splice(0);
         for (const e of evs) UI.event(e);
       }
+      if (g.phase !== 'spawn') UG.Snd.scan(g, app.ren);
       if (now - hudT > 200 && g.phase !== 'spawn') {
         hudT = now;
         UI.hud();
@@ -120,7 +124,6 @@
     app.ren.alpha = app.mode === 'game' && g.phase === 'play' ? Math.min(1, acc / 100) : 1;
     app.ren.flush();
     app.ren.draw(now);
-    requestAnimationFrame(frame);
   }
 
   // ---------- input ----------
@@ -189,6 +192,7 @@
       if (tt >= 0 && g.deploy(tt, app.opts.name || t('default_name'))) {
         app.ren.marker = tt;
         app.deployAt = performance.now() + 3000;
+        UG.Snd.play('build');
         const w = g.sys.worlds[g.sys.worldOf[tt]];
         if (app.ren.cam.z * w.r < Math.min(cv.width, cv.height) * 0.25) app.ren.focusWorld(w, 0.8);
         hover(true);
@@ -206,7 +210,7 @@
   // ---------- tools: building, buying ships, aiming missiles ----------
   function setTool(key) {
     if (!key || (app.tool && app.tool.key === key)) app.tool = null;
-    else app.tool = { type: UG.STRUCT[key] ? 'build' : UG.UNIT[key] ? 'ship' : 'nuke', key, lock: -1, x: null, y: null, plan: null };
+    else app.tool = { type: UI.toolType(key), key, lock: -1, x: null, y: null, plan: null };
     if (app.ren) { app.ren.tool = app.tool; if (app.tool) app.ren.selected.clear(); }
     if (app.mode === 'game' && app.game.phase === 'play') { UI.hideTip(); UI.hud(); }
   }
@@ -214,8 +218,12 @@
     const g = app.game, h = g.players[g.human];
     if (app.mode !== 'game' || g.phase !== 'play' || !h || !h.alive || app.modal) return;
     const why = UI.blocked(key);
-    if (why && !(app.tool && app.tool.key === key)) { UI.toast(t('s_' + key) + ': ' + t('w_' + why), 'info'); return; }
+    if (why && !(app.tool && app.tool.key === key)) { UG.Snd.play('error'); UI.toast(t('s_' + key) + ': ' + t('w_' + why), 'info'); return; }
+    if (key === 'reinforce') { if (typeof g.reinforce(h.id) === 'object') UG.Snd.play('attack'); UI.hud(); return; }
+    UG.Snd.play(app.tool && app.tool.key === key ? 'cancel' : 'tool');
     setTool(key);
+    // the sphere goes around the sun, so bring the sun into view
+    if (app.tool && app.tool.type === 'sun') { const c = app.ren.cam; c.x = 0; c.y = 0; c.z = Math.min(cv.width, cv.height) / 620; }
   }
   function useTool(tt, x, y, shift) {
     const g = app.game, o = app.tool, [sx, sy] = app.ren.toSpace(x, y);
@@ -224,17 +232,26 @@
     else if (o.type === 'ship') {
       r = g.buyShip(g.human, o.key, sx, sy);
       if (typeof r === 'object') { app.ren.ping = { x: sx, y: sy, at: performance.now() }; UI.toast(t('e_bought', { s: t('s_' + o.key) }), 'good'); }
+    } else if (o.type === 'gun') { if (tt < 0) return; r = g.fireLaser(g.human, o.key, tt); }
+    else if (o.type === 'orbit') { if (tt < 0) return; r = g.buildSpace(g.human, 'orbital', g.sys.worldOf[tt]); }
+    else if (o.type === 'sun') { if (Math.hypot(sx, sy) > UG.SUN_R + 60) return; r = g.buildSpace(g.human, 'dyson', 0); }
+    else if (o.type === 'doom') {
+      if (tt < 0) return;
+      const w = g.sys.worldOf[tt];
+      if (o.lock !== w) { o.lock = w; UG.Snd.play('tool'); UI.toolBanner(); return; }
+      r = g.launchDoom(g.human, w);
     } else {
       if (tt < 0) return;
       const [lx, ly] = o.lock >= 0 ? UG.tileXY(g.sys, o.lock) : [1e9, 1e9];
       if (Math.hypot(lx - sx, ly - sy) > Math.max(6, 14 / app.ren.cam.z)) {
         if (g.owner[tt] === g.human) UI.toast(t('w_own_target'), 'info');
-        else { o.lock = tt; UI.toolBanner(); }
+        else { o.lock = tt; UG.Snd.play('tool'); UI.toolBanner(); }
         return;
       }
       r = g.launchNuke(g.human, o.key, o.lock);
     }
-    if (typeof r === 'string') { UI.toast(t('w_' + r), 'info'); return; }
+    if (typeof r === 'string') { UG.Snd.play('error'); UI.toast(t('w_' + r), 'info'); return; }
+    if (o.type !== 'nuke' && o.type !== 'gun') UG.Snd.play('build');
     // Shift keeps the tool in hand for another one
     if (shift && !UI.blocked(o.key)) { o.lock = -1; hover(true); UI.hud(); } else setTool(null);
   }
@@ -252,6 +269,7 @@
     if (!n) return;
     app.ren.ping = { x: sx, y: sy, at: performance.now() };
     app.ren.selected.clear();
+    UG.Snd.play('tool');
     UI.toast(t('e_sent', { n }), 'good');
     UI.hud();
   }
@@ -267,6 +285,7 @@
     const borders = app.contactsW && app.contactsW.get(o * 64 + w);
     if (how !== 'ship' && borders) {
       if (!g.launchAttack(g.human, o, troops)) UI.toast(t('e_few'), 'info');
+      else UG.Snd.play(o ? 'attack' : 'expand');
       scan();
       UI.hud();
       return;
@@ -301,8 +320,11 @@
   }
 
   window.addEventListener('keydown', e => {
+    UG.Snd.wake();
     if (e.target.tagName === 'INPUT') { if (e.key === 'Enter' && app.mode === 'menu') startMatch(); return; }
     const c = app.ren.cam, step = 90 / c.z;
+    const letter = /^Key([A-Z])$/.exec(e.code), late = letter && UI.LETTERS[letter[1]];
+    if (late && app.mode === 'game' && app.game.human && app.game.unlocked(app.game.players[app.game.human], late)) { pickTool(late); return; }
     const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
     if (digit && app.mode === 'game') { pickTool(UI.KEYS[(+digit[1] + 9) % 10]); return; }
     switch (e.code) {
@@ -337,8 +359,10 @@
 
   // Buttons anywhere in the page.
   document.addEventListener('pointerdown', e => {
+    UG.Snd.wake();
     const el = e.target.closest('[data-act]');
     if (!el) return;
+    if (el.dataset.act !== 'tool' && el.dataset.act !== 'noop') UG.Snd.play('click');
     const act0 = el.dataset.act, v = el.dataset.v, id = +el.dataset.id;
     const g = app.game;
     switch (act0) {
@@ -352,6 +376,7 @@
         else UI.hud();
         break;
       case 'pause': togglePause(); break;
+      case 'sfx': case 'music': UG.Snd.toggle(act0); if (app.mode === 'menu') { const inp = $('pname'); if (inp) app.opts.name = inp.value; UI.menu(); } else UI.hud(); break;
       case 'pause-menu': if (app.mode === 'game') UI.pauseMenu(); break;
       case 'modal-close': UI.modal(null); break;
       case 'again': startMatch(); break;

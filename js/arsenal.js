@@ -1,0 +1,345 @@
+'use strict';
+// The ten late tools that open as an empire grows, plus the two disasters. Extends Game.
+(function (UG) {
+  const K = 1000, M = 1e6;
+  // share: the part of all land you must once have held for it to open. The basic ten are always open.
+  UG.UNLOCK = { reinforce: 0.015, shield: 0.025, miner: 0.04, barge: 0.055, laser: 0.07, blackhole: 0.09, superd: 0.11, orbital: 0.13, dyson: 0.16, pdest: 0.2 };
+  UG.UNLOCK_ORDER = Object.keys(UG.UNLOCK);
+
+  UG.STRUCT.shield = { price: [M, 2 * M, 3 * M], time: 80, levels: true, max: 3 };
+  UG.STRUCT.miner = { price: [150 * K, 300 * K, 600 * K, M], time: 50, levels: true, edge: true };
+  UG.STRUCT.laser = { price: [6 * M], time: 100, levels: false, one: true };
+  UG.STRUCT.station.edge = true;
+  UG.UNIT.barge = { price: [2 * M], hull: 3000, dmg: 0, speed: 3 };
+  UG.UNIT.superd = { price: [15 * M], hull: 12000, dmg: 750, speed: 2 };
+  UG.UNIT.drone = { price: [0], hull: 250, dmg: 80, speed: 5.4 };
+  UG.NUKE.blackhole = { price: [10 * M], outer: 40, inner: 40, speed: 6 };
+  UG.NUKE.meteor = { price: [0], outer: 8, inner: 5, speed: 9 };
+  // things without a place on the ground
+  UG.SPACE = { orbital: { price: [12 * M], time: 100 }, dyson: { price: [15 * M], time: 150, hull: 6000 }, pdest: { price: [50 * M], hull: 20000 }, reinforce: { price: [500 * K] } };
+  UG.LASER = { laser: { range: 800, reload: 150 }, orbital: { range: Infinity, reload: 200 } };
+  UG.DYSON_PAY = 70 * K;
+  UG.MINER_PAY = 40 * K;
+  UG.BARGE_RANGE = 60;
+  UG.BELT_R = 790;
+  UG.shieldRange = lv => 45 + lv * 15;
+  const BELT_MAX = 60, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+  Object.assign(UG.Game.prototype, {
+    initArsenal() {
+      this.miners = [];
+      this.sats = [];
+      this.dysons = [];
+      this.holes = [];
+      this.doom = [];
+      this.beams = [];
+      this.cracks = new Map();
+      this.belt = BELT_MAX;
+      this.disaster = null;
+      this.nextDisaster = 0;
+      this.bigNext = 0;
+    },
+    unlocked(p, key) { return !UG.UNLOCK[key] || p.peak >= UG.UNLOCK[key]; },
+    grow(p) {
+      const before = p.peak, now = this.share(p);
+      if (now <= before) return;
+      p.peak = now;
+      if (p.id === this.human) for (const k of UG.UNLOCK_ORDER) if (before < UG.UNLOCK[k] && now >= UG.UNLOCK[k]) this.events.push({ k: 'unlock', s: k });
+    },
+
+    // ---------- shields ----------
+    // A working shield of someone else that covers a point on world w. lv: the least level that will do.
+    shieldAt(w, x, y, by, lv) {
+      for (const s of this.structs) {
+        if (s.dead || s.key !== 'shield' || s.w !== w || s.level < (lv || 1) || (by && (s.owner === by || this.allied(s.owner, by)))) continue;
+        if (Math.hypot(s.x - x, s.y - y) <= UG.shieldRange(s.level)) return s;
+      }
+      return null;
+    },
+    absorb(s, x, y) {
+      s.flash = this.tick;
+      this.booms.push({ x, y, r: 5, t: this.tick, shield: true });
+    },
+
+    // ---------- lasers ----------
+    // The human's or a bot's weapon of this kind, if it is built: a turret or a satellite.
+    gunOf(p, key) {
+      return key === 'laser' ? p.own.find(s => s.key === 'laser' && s.level) : this.sats.find(s => !s.dead && s.owner === p.id && !s.busy);
+    },
+    gunWait(p, key) { const g = this.gunOf(p, key); return g ? Math.max(0, (g.ready || 0) - this.tick) : Infinity; },
+    fireLaser(pid, key, t) {
+      const p = this.players[pid], g = this.gunOf(p, key), o = this.owner[t];
+      if (!g) return 'not_built';
+      if (this.gunWait(p, key)) return 'reloading_gun';
+      if (o === pid) return 'own_target';
+      const S = this.sys, [tx, ty] = UG.tileXY(S, t), w = S.worldOf[t], wd = S.worlds[w];
+      if (Math.hypot(g.x - tx, g.y - ty) > UG.LASER[key].range) return 'range';
+      if (o && this.allied(pid, o)) this.breakAlly(pid, o);
+      g.ready = this.tick + UG.LASER[key].reload;
+      const spots = key === 'orbital' ? [[0, 0, 10]] : [[0, 0, 4]];
+      if (key === 'laser') for (let i = 0; i < 6; i++) { const a = this.rng.next() * 6.28, d = 6 + this.rng.next() * 9; spots.push([Math.cos(a) * d, Math.sin(a) * d, 3]); }
+      for (const [dx, dy, r] of spots) {
+        const x = tx + dx, y = ty + dy, s = this.shieldAt(w, x, y, pid);
+        this.beams.push({ x: g.x, y: g.y, tx: x, ty: y, c: key === 'orbital' ? '#c07bff' : '#ff4a3d', w: key === 'orbital' ? 9 : 4, t: this.tick });
+        if (s) { this.absorb(s, x, y); continue; }
+        this.blast(wd, Math.round(x - wd.cx + wd.r), Math.round(y - wd.cy + wd.r), r, r, pid);
+        this.booms.push({ x, y, r: r * 1.3, t: this.tick });
+      }
+      if (o === this.human && pid !== this.human) this.events.push({ k: 'laserHit', x: p.name, s: key });
+      if (pid === this.human) this.events.push({ k: 'laserDone', s: key });
+      return g;
+    },
+
+    // ---------- things in space ----------
+    // Puts an orbital laser over world w, or a Dyson sphere around the sun.
+    buildSpace(pid, key, w) {
+      const p = this.players[pid], d = UG.SPACE[key];
+      if (!this.unlocked(p, key)) return 'locked';
+      if (this.countOf(p, key)) return 'one_only';
+      if (key === 'orbital' && !p.pw[w]) return 'not_own';
+      const price = this.priceOf(p, key);
+      if (p.credits < price) return 'poor';
+      p.credits -= price;
+      const o = { id: this.nextId++, key, owner: pid, w, a: this.rng.next() * 6.28, x: 0, y: 0, busy: d.time, busyMax: d.time, hull: d.hull || 1, max: d.hull || 1, dead: false };
+      (key === 'orbital' ? this.sats : this.dysons).push(o);
+      this.moveSpace();
+      return o;
+    },
+    moveSpace() {
+      for (const s of this.sats) {
+        const w = this.sys.worlds[s.w];
+        s.a += 0.004;
+        s.x = w.cx + Math.cos(s.a) * (w.r + 17); s.y = w.cy + Math.sin(s.a) * (w.r + 17);
+      }
+      this.dysons.forEach((s, i) => { s.a += 0.0025; const r = UG.SUN_R + 34 + (i % 3) * 13; s.ring = r; s.x = Math.cos(s.a) * r; s.y = Math.sin(s.a) * r; });
+    },
+    stepSpace() {
+      this.moveSpace();
+      for (const s of this.sats) if (!s.dead && !this.players[s.owner].pw[s.w]) { s.dead = true; if (s.owner === this.human) this.events.push({ k: 'lost', s: 'orbital' }); }
+      for (const s of [...this.sats, ...this.dysons]) {
+        if (s.dead) continue;
+        const p = this.players[s.owner];
+        if (!p.alive) { s.dead = true; continue; }
+        if (s.busy) { if (!--s.busy && s.owner === this.human) this.events.push({ k: 'built', s: s.key, n: 1 }); } else if (s.key === 'dyson') this.pay(p, UG.DYSON_PAY / UG.TICKS_PER_SEC);
+      }
+      if (this.tick % 10) return;
+      this.sats = this.sats.filter(s => !s.dead);
+      this.dysons = this.dysons.filter(s => !s.dead);
+      this.beams = this.beams.filter(b => this.tick - b.t < 12);
+    },
+
+    // ---------- reinforcements ----------
+    reinforceWait(p) { return Math.max(0, p.reinf - this.tick); },
+    reinforce(pid) {
+      const p = this.players[pid];
+      if (!this.unlocked(p, 'reinforce')) return 'locked';
+      if (this.reinforceWait(p)) return 'reloading_gun';
+      const price = this.priceOf(p, 'reinforce'), cap = this.cap(p);
+      if (p.troops >= cap * 0.98) return 'full';
+      if (p.credits < price) return 'poor';
+      p.credits -= price;
+      p.troops = Math.min(cap, p.troops + cap * 0.2);
+      p.reinf = this.tick + 300;
+      return p;
+    },
+
+    // ---------- asteroid miners ----------
+    sendMiner(s) {
+      let n = 0;
+      for (const m of this.miners) if (!m.dead && m.owner === s.owner) n++;
+      if (this.belt < 1 || n >= 12) return;
+      this.belt--;
+      const a = Math.atan2(s.y, s.x) + (this.rng.next() - 0.5) * 0.7, r = UG.BELT_R + (this.rng.next() - 0.5) * 60;
+      this.miners.push({ id: this.nextId++, owner: s.owner, home: s, x: s.x, y: s.y, tx: Math.cos(a) * r, ty: Math.sin(a) * r, back: false, wait: 0, value: 5 * K, rock: this.rng.int(8), dead: false });
+    },
+    stepMiners() {
+      if (this.tick % 25 === 0 && this.belt < BELT_MAX) this.belt++;
+      for (const m of this.miners) {
+        if (m.dead) continue;
+        if (m.home.dead || m.home.owner !== m.owner) { m.dead = true; continue; }
+        if (m.wait) { if (!--m.wait) { m.back = true; m.value = UG.MINER_PAY; m.tx = m.home.x; m.ty = m.home.y; } continue; }
+        const dx = m.tx - m.x, dy = m.ty - m.y, d = Math.hypot(dx, dy), v = m.back ? 4.5 : 6;
+        if (d > v) { m.x += dx / d * v; m.y += dy / d * v; continue; }
+        if (!m.back) { m.wait = 20; continue; }
+        m.dead = true;
+        this.pay(this.players[m.owner], m.value);
+        if (m.owner === this.human) this.floats.push({ x: m.x, y: m.y, n: m.value, t: this.tick });
+      }
+      if (this.tick % 10 === 0) this.miners = this.miners.filter(m => !m.dead);
+    },
+
+    // ---------- black holes ----------
+    openHole(m) {
+      const s = this.shieldAt(m.w, m.tx, m.ty, m.owner, 3);
+      if (s) { this.absorb(s, m.tx, m.ty); if (s.owner === this.human) this.events.push({ k: 'nukeStopped' }); else if (m.owner === this.human) this.events.push({ k: 'nukeLost', x: this.players[s.owner].name }); return; }
+      this.holes.push({ x: m.tx, y: m.ty, w: m.w, t: m.t, by: m.owner, r: 2, age: 0, hurt: false });
+      if (m.owner === this.human) this.events.push({ k: 'nukeDone', n: 'blackhole' });
+    },
+    stepHoles() {
+      for (const h of this.holes) {
+        h.age++;
+        if (h.age <= 60) {
+          const R = UG.NUKE.blackhole.outer, wd = this.sys.worlds[h.w], loc = h.t - wd.base, cx = loc % wd.D, r = 2 + (R - 2) * h.age / 60;
+          h.r = r;
+          if (h.age % 4 === 0) { const hurt = this.blast(wd, cx, (loc - cx) / wd.D, Math.round(r), Math.round(r), h.by, true); if (hurt.has(this.human) && h.by !== this.human && !h.hurt) { h.hurt = true; this.events.push({ k: 'nukeHit', x: this.nameOf(h.by) }); } }
+        } else h.r = UG.NUKE.blackhole.outer * Math.max(0, 1 - (h.age - 60) / 25);
+        // everything that flies near is dragged in
+        for (const l of [this.fleet, this.traders, this.ships, this.miners]) {
+          for (const s of l) {
+            if (s.dead) continue;
+            const dx = h.x - s.x, dy = h.y - s.y, d = Math.hypot(dx, dy);
+            if (d > 170) continue;
+            if (d < 9) { s.dead = true; if (s.owner === this.human && UG.UNIT[s.key]) this.events.push({ k: 'lostShip', s: s.key, x: this.nameOf(h.by) }); continue; }
+            const v = 7 * (1 - d / 190);
+            s.x += dx / d * v; s.y += dy / d * v;
+          }
+        }
+      }
+      this.holes = this.holes.filter(h => h.age < 85);
+    },
+
+    // ---------- the planet destroyer ----------
+    launchDoom(pid, w) {
+      const p = this.players[pid], st = this.stationsOf(p), wd = this.sys.worlds[w];
+      if (!this.unlocked(p, 'pdest')) return 'locked';
+      if (!st.length) return 'need_station';
+      if (this.doom.some(d => !d.dead && d.owner === pid)) return 'one_only';
+      const price = this.priceOf(p, 'pdest');
+      if (p.credits < price) return 'poor';
+      p.credits -= price;
+      const at = this.nearest(st, wd.cx, wd.cy);
+      const d = { id: this.nextId++, key: 'pdest', owner: pid, w, x: at.x, y: at.y, a: 0, hull: UG.SPACE.pdest.hull, max: UG.SPACE.pdest.hull, state: 'go', t0: 0, dead: false };
+      this.doom.push(d);
+      const h = this.players[this.human];
+      if (h && pid !== h.id) this.events.push({ k: h.pw[w] ? 'doomMe' : 'doomSeen', x: p.name, w });
+      return d;
+    },
+    stepDoom() {
+      for (const d of this.doom) {
+        if (d.dead) continue;
+        const wd = this.sys.worlds[d.w], dx = wd.cx - d.x, dy = wd.cy - d.y, far = Math.hypot(dx, dy), stop = wd.r + 80;
+        if (!this.players[d.owner].alive) { d.dead = true; continue; }
+        d.a = Math.atan2(dy, dx);
+        if (d.state === 'go') {
+          if (far > stop + 3) { d.x += dx / far * 3; d.y += dy / far * 3; } else if (far < stop - 3) { d.x -= dx / (far || 1) * 3; d.y -= dy / (far || 1) * 3; } else { d.state = 'charge'; d.t0 = this.tick; this.events.push({ k: 'doomCharge', w: d.w, x: this.nameOf(d.owner), mine: d.owner === this.human }); }
+          continue;
+        }
+        const age = this.tick - d.t0;
+        if (d.state === 'charge') { if (age >= 120) { d.state = 'fire'; d.t0 = this.tick; this.events.push({ k: 'doomFire', w: d.w }); } continue; }
+        // 120 warheads in six seconds; only shielded land is spared
+        if (age < 60) {
+          const r = Math.max(3, Math.round(wd.r * 0.11));
+          for (let i = 0; i < 2; i++) {
+            const t = this.randomTile(wd), [x, y] = UG.tileXY(this.sys, t), s = this.shieldAt(d.w, x, y), loc = t - wd.base, cx = loc % wd.D;
+            if (s) { this.absorb(s, x, y); continue; }
+            this.blast(wd, cx, (loc - cx) / wd.D, r, Math.round(r * 0.7), d.owner);
+            this.booms.push({ x, y, r: r * 1.1, t: this.tick });
+          }
+        } else if (age === 60) this.cracks.set(d.w, this.tick);
+        else if (age > 90) { d.dead = true; this.booms.push({ x: d.x, y: d.y, r: 20, t: this.tick, warp: true }); }
+      }
+      if (this.tick % 10 === 0) this.doom = this.doom.filter(d => !d.dead);
+      if (this.tick % 50 === 0) for (const [w, t] of this.cracks) if (this.tick - t > 3000) this.cracks.delete(w);
+    },
+
+    // ---------- disasters ----------
+    stepDisaster() {
+      const gap = { relaxed: 2600, standard: 2000, brutal: 1500 }[this.opt.difficulty] || 2000, D = this.disaster;
+      if (!this.nextDisaster) this.nextDisaster = this.protectEnd + gap * 0.6;
+      if (!D) {
+        if (this.tick < this.nextDisaster) return;
+        this.nextDisaster = this.tick + gap + this.rng.int(700);
+        if (this.rng.next() < 0.55) {
+          const live = this.players.filter(p => p && p.alive && p.kind !== 'raider');
+          if (!live.length) return;
+          const army = live.reduce((a, b) => (b.troops > a.troops ? b : a)), rich = live.reduce((a, b) => (b.credits > a.credits ? b : a));
+          this.disaster = { k: 'meteor', at: this.tick + 100, left: 12, aim: [army.id, rich.id] };
+        } else this.disaster = { k: 'flare', at: this.tick + 120, left: 50 };
+        this.events.push({ k: 'disaster', n: this.disaster.k });
+        return;
+      }
+      if (this.tick < D.at) return;
+      if (D.left > 0 && D.k === 'meteor' && this.tick % 3 === 0) {
+        const p = this.players[D.aim[D.left % 2]];
+        D.left--;
+        const t = p.alive ? this.randomOwn(p) : -1;
+        if (t >= 0) {
+          const [tx, ty] = UG.tileXY(this.sys, t), a = this.rng.next() * 6.28, len = 620 + this.rng.next() * 160;
+          this.missiles.push({ id: this.nextId++, owner: 0, key: 'meteor', t, w: this.sys.worldOf[t], to: p.id, sx: tx + Math.cos(a) * len, sy: ty + Math.sin(a) * len, tx, ty, len, d: 0, x: tx + Math.cos(a) * len, y: ty + Math.sin(a) * len, a: a + Math.PI, rock: this.rng.int(8), dead: false });
+        }
+      } else if (D.left > 0 && D.k === 'flare') {
+        D.left--;
+        let k = this.rng.int(this.sys.total), w = 0;
+        while ((k -= this.sys.worlds[w].size) >= 0) w++;
+        const wd = this.sys.worlds[w], t = this.randomTile(wd), [x, y] = UG.tileXY(this.sys, t), s = this.shieldAt(w, x, y), loc = t - wd.base, cx = loc % wd.D, a = Math.atan2(y, x);
+        this.beams.push({ x: Math.cos(a) * UG.SUN_R, y: Math.sin(a) * UG.SUN_R, tx: x, ty: y, c: '#ffc04a', w: 5, t: this.tick, flare: true });
+        if (s) this.absorb(s, x, y);
+        else { this.blast(wd, cx, (loc - cx) / wd.D, 4, 3, 0); this.booms.push({ x, y, r: 5, t: this.tick }); }
+      }
+      if (D.left <= 0 && !this.missiles.some(m => !m.dead && m.key === 'meteor')) this.disaster = null;
+    },
+
+    stepArsenal() {
+      for (const s of this.structs) if (!s.dead && s.key === 'miner' && s.level && this.tick >= s.next) { s.next = this.tick + Math.round(100 / s.level); this.sendMiner(s); }
+      // super destroyers keep five drones around them
+      for (const s of this.fleet) {
+        if (s.dead) continue;
+        if (s.key === 'drone') { if (s.mother.dead) s.dead = true; else { const a = this.tick * 0.03 + s.id * 1.3; s.px = s.mother.x + Math.cos(a) * 24; s.py = s.mother.y + Math.sin(a) * 24; } continue; }
+        if (s.key !== 'superd' || this.tick < (s.nextDrone || 0)) continue;
+        s.nextDrone = this.tick + 600;
+        let n = 0;
+        for (const q of this.fleet) if (!q.dead && q.mother === s) n++;
+        if (n >= 5) continue;
+        const u = UG.UNIT.drone;
+        this.fleet.push({ id: this.nextId++, key: 'drone', owner: s.owner, mother: s, x: s.x, y: s.y, px: s.x, py: s.y, a: s.a, hull: u.hull, max: u.hull, dmg: u.dmg, reload: 0, kills: 0, rank: 0, state: 'move', foe: null, dead: false });
+      }
+      this.stepMiners();
+      this.stepSpace();
+      this.stepHoles();
+      this.stepDoom();
+      this.stepDisaster();
+      if (this.tick % 10 === 0) for (const p of this.players) if (p && p.alive) this.grow(p);
+    },
+    nameOf(id) { return this.players[id] ? this.players[id].name : ''; },
+
+    // ---------- bots ----------
+    aiWants(p, T, n) {
+      const c = p.credits, w = [['miner', T > 5000 ? Math.min(4, T / 8000) : 0], ['shield', T > 8000 ? Math.min(3, T / 14000) : 0], ['laser', c > 8 * M ? 1 : 0], ['orbital', c > 16 * M ? 1 : 0], ['dyson', c > 20 * M ? 1 : 0],
+        ['barge', c > 8 * M && n('starship') > 1 ? 1 : 0], ['superd', c > 25 * M ? 1 : 0]];
+      return w.filter(x => this.unlocked(p, x[0]));
+    },
+    // May this bot use something heavy on the human right now?
+    mayHitHuman(p) {
+      const d = this.diff;
+      return !this.protectedNow() && this.tick > this.protectEnd + 1200 && this.tick - (this.nukedHuman || -9999) > 900 / d.bias;
+    },
+    aiArms(p) {
+      const d = this.diff, h = this.players[this.human], r = this.rng;
+      if (p.troops < this.cap(p) * 0.45 && p.credits > 3 * M && !this.reinforceWait(p)) this.reinforce(p.id);
+      const pick = heavy => {
+        const foes = this.players.filter(q => q && q.alive && q.id !== p.id && q.kind !== 'raider' && q.own.length && !this.allied(p.id, q.id) && (q !== h || (this.mayHitHuman(p) && (!heavy || (d !== UG.DIFF.relaxed && (d === UG.DIFF.brutal || this.share(h) > 0.22))))));
+        if (!foes.length) return null;
+        const lead = this.players[this.leader];
+        return lead && foes.includes(lead) && r.next() < 0.6 ? lead : r.pick(foes);
+      };
+      for (const key of ['laser', 'orbital']) {
+        if (this.gunWait(p, key) || r.next() > 0.12 * d.aggro) continue;
+        const q = pick(false);
+        if (!q) continue;
+        const near = key === 'laser' ? q.own.filter(s => dist(s, this.gunOf(p, key)) < UG.LASER.laser.range) : q.own;
+        if (near.length && typeof this.fireLaser(p.id, key, r.pick(near).t) === 'object' && q === h) this.nukedHuman = this.tick;
+      }
+      if (this.tick < this.bigNext) return;
+      if (p.credits > 60 * M && this.unlocked(p, 'pdest') && r.next() < 0.03 * d.aggro) {
+        const q = pick(true);
+        if (!q) return;
+        const w = this.homeOf(q);
+        if (p.pw[w] > this.sys.worlds[w].size * 0.15 || (h && h.pw[w] > this.sys.worlds[w].size * 0.1 && q !== h)) return;
+        if (typeof this.launchDoom(p.id, w) === 'object') { this.bigNext = this.tick + 2400; if (q === h) this.nukedHuman = this.tick; }
+      } else if (p.credits > 18 * M && this.unlocked(p, 'blackhole') && this.silosReady(p) && r.next() < 0.03 * d.aggro) {
+        const q = pick(true);
+        if (q && typeof this.launchNuke(p.id, 'blackhole', r.pick(q.own).t) === 'object') { this.bigNext = this.tick + 500; if (q === h) this.nukedHuman = this.tick; }
+      }
+    }
+  });
+})(window.UG);

@@ -16,11 +16,15 @@
   const show = (id, on) => $(id).classList.toggle('hidden', !on);
 
   const SLOTS = [
-    ['structures', ['colony', 'station', 'factory', 'defense', 'mdefense', 'silo']],
-    ['fleet', ['starship', 'destroyer']],
-    ['weapons', ['atomic', 'hydrogen']]
+    ['structures', ['colony', 'station', 'factory', 'defense', 'mdefense', 'silo', 'miner', 'shield', 'laser', 'orbital', 'dyson']],
+    ['fleet', ['starship', 'destroyer', 'reinforce', 'barge', 'superd']],
+    ['weapons', ['atomic', 'hydrogen', 'blackhole', 'pdest']]
   ];
-  UI.KEYS = SLOTS.flatMap(x => x[1]);
+  UI.ALL = SLOTS.flatMap(x => x[1]);
+  // number keys for the basic ten, letters for what opens later
+  UI.KEYS = UI.ALL.filter(k => !UG.UNLOCK[k]);
+  UI.LETTERS = Object.fromEntries(UG.UNLOCK_ORDER.map((k, i) => ['QERTYUIOPL'[i], k]));
+  const hotkey = k => (UG.UNLOCK[k] ? 'QERTYUIOPL'[UG.UNLOCK_ORDER.indexOf(k)] : (UI.KEYS.indexOf(k) + 1) % 10);
 
   UI.init = function (a) { app = a; };
   UI.reset = function () { for (const k in cache) delete cache[k]; };
@@ -43,7 +47,7 @@
         <div class="seg">${ds.map(k => `<button data-act="diff" data-v="${k}" class="${o.difficulty === k ? 'on' : ''}">${t(k)}</button>`).join('')}</div>
         <p class="desc">${t(o.difficulty + '_d')}</p>
         <button class="big-btn" data-act="start">${t('start')}</button>
-        <div class="menu-foot"><button data-act="help">${t('how_to')}</button><button data-act="lang">${UG.lang === 'tr' ? 'English' : 'Türkçe'}</button></div>
+        <div class="menu-foot"><button data-act="help">${t('how_to')}</button><button data-act="lang">${UG.lang === 'tr' ? 'English' : 'Türkçe'}</button><button class="sq" data-act="sfx" title="${t('sound')}">${icon(UG.Snd.sfx ? 'speaker' : 'mute')}</button><button class="sq ${UG.Snd.musicOn ? '' : 'off'}" data-act="music" title="${t('music')}">${icon('music')}</button></div>
       </div>
       <div class="ver">Solar Siege v${UG.VERSION}</div>`;
   };
@@ -58,11 +62,11 @@
     const secs = prot ? (g.protectEnd - g.tick) / UG.TICKS_PER_SEC : g.tick / UG.TICKS_PER_SEC;
     const lead = g.players[g.leader] || h, you = g.share(h), ls = g.share(lead);
     set('topbar', `
-      <div class="tb-l"><small class="${prot ? 'green' : ''}">${prot ? icon('shield') + ' ' + t('protected') : t('match_time')}</small><b>${UG.fmtTime(secs)}</b></div>
+      <div class="tb-l"><small class="${prot ? 'green' : ''}">${prot ? icon('guard') + ' ' + t('protected') : t('match_time')}</small><b>${UG.fmtTime(secs)}</b></div>
       <div class="tb-r">
         <div class="tb-row"><small>${icon('globe')} ${t('control')}</small><small class="gold">${t('goal')}</small></div>
         <div class="ctrl"><i class="you" style="width:${(you * 100).toFixed(2)}%"></i><i class="lead" style="left:${(ls * 100).toFixed(2)}%;background:${lead.color}"></i><i class="goal"></i></div>
-        <div class="tb-row"><span><i class="dot" style="background:${h.color}"></i>${t('you')} ${pct(you)}</span><span class="gold">${icon('crown')} <i class="dot" style="background:${lead.color}"></i>${esc(lead.name)} ${pct(ls)}</span></div>
+        <div class="tb-row"><span><i class="dot" style="background:${h.color}"></i>${t('you')} ${pct(you)}</span><span class="gold">${icon('crown')} <i class="dot" style="background:${lead.color}"></i><em>${esc(lead.name)}</em>&nbsp;${pct(ls)}</span></div>
       </div>`);
     const rank = g.ranking(), me = rank.findIndex(p => p.id === h.id);
     set('rank', `&#9776; ${me >= 0 ? '#' + (me + 1) : '-'} · ${pct(you)}`);
@@ -76,11 +80,23 @@
     UI.fleetPanel();
     UI.offerPanel();
     UI.toolBanner();
+    UI.disasterCard();
+    $('sfxBtn').innerHTML = icon(UG.Snd.sfx ? 'speaker' : 'mute');
+    if (!$('musicBtn').firstChild) $('musicBtn').innerHTML = icon('music');
+    $('musicBtn').classList.toggle('off', !UG.Snd.musicOn);
     const cap = g.cap(h), rate = h.alive ? g.growth(h) : 0;
     let war = 0;
     for (const a of g.attacks) if (!a.dead && a.from === h.id) war += a.troops;
     for (const s of g.ships) if (!s.dead && s.from === h.id) war += s.troops;
-    const slots = SLOTS.map(([gk, keys]) => `<div class="grp"><small>${t(gk)}</small><div class="row">${keys.map(UI.slot).join('')}</div></div>`).join('');
+    // what is open, plus a single locked button that shows what comes next
+    const next = UG.UNLOCK_ORDER.find(k => !g.unlocked(h, k));
+    let shown = 0;
+    const slots = SLOTS.map(([gk, keys]) => {
+      const list = keys.filter(k => g.unlocked(h, k) || k === next);
+      shown += list.length;
+      return `<div class="grp"><small>${t(gk)}</small><div class="row">${list.map(k => (k === next ? UI.lockedSlot(k) : UI.slot(k))).join('')}</div></div>`;
+    }).join('');
+    UI.fitBar(shown);
     set('bottombar', `
       <div class="bb me"><i class="sw" style="background:${h.color}"></i><div><b>${esc(h.name)}</b><small>${t('of_worlds', { p: pct(you) })}</small></div></div>
       <div class="bb troops"><div class="lbl"><span>${icon('troops')} ${t('troops')}</span><span class="${rate >= 0 ? 'green' : 'red'}">${rate >= 0 ? '+' : '-'}${fmt(Math.abs(rate))}${t('per_s')}</span></div>
@@ -90,7 +106,7 @@
       <div class="bb atk"><div class="lbl"><span>${icon('attack')} ${t('attack')}</span><span class="gold">${Math.round(app.pct * 100)}%</span></div>
         <div class="pcts">${[0.1, 0.25, 0.35, 0.5, 0.75].map(v => `<button data-act="pct" data-v="${v}" class="${app.pct === v ? 'on' : ''}">${Math.round(v * 100)}%</button>`).join('')}</div></div>
       <div class="bb cred"><div class="lbl"><span>${icon('credits')} ${t('credits')}</span><span class="green">+${fmt(h.alive ? h.income : 0)}${t('per_s')}</span></div><div class="big gold">${fmt(h.credits)}</div></div>
-      <div class="bb slots">${slots}<div class="grp"><small>${t('unlocks')}</small><div class="row"><div class="slot arsenal" data-slot="arsenal">${icon('star')}<b>${t('arsenal')}</b></div></div></div></div>`);
+      <div class="bb slots">${slots}</div>`);
   };
 
   UI.attacks = function () {
@@ -113,7 +129,8 @@
       else if (s.to === hid) { i++; rows.push(`<div class="arow in">${icon('ship', 'red')}<span class="nm">${esc(g.players[s.from].name)}</span><b class="red">${fmt(s.troops)}</b></div>`); }
     }
     for (const m of g.missiles) {
-      if (m.dead || (m.owner !== hid && m.to !== hid)) continue;
+      // meteors have no owner and their own card
+      if (m.dead || !m.owner || (m.owner !== hid && m.to !== hid)) continue;
       const mine = m.owner === hid, left = Math.ceil((m.len - m.d) / UG.NUKE[m.key].speed / UG.TICKS_PER_SEC);
       if (mine) o++; else i++;
       rows.unshift(`<div class="arow ${mine ? '' : 'in'}">${icon(m.key, mine ? 'gold' : 'red')}<span class="nm">${esc(mine ? t('s_' + m.key) : g.players[m.owner].name)}</span><b class="${mine ? '' : 'red'}">${left} sn</b></div>`.replace(' sn<', UG.lang === 'tr' ? ' sn<' : ' s<'));
@@ -134,7 +151,7 @@
       <div class="tt-s">${t('k_' + p.kind)}</div>
       <div class="tt-r"><span>${t('tt_troops')}</span><b>${fmt(p.troops)}</b></div>
       <div class="tt-r"><span>${t('tt_land')}</span><b>${pct(g.share(p))}</b></div>
-      ${p.own.length ? `<div class="chips">${UI.KEYS.filter(k => g.countOf(p, k)).map(k => `<span title="${esc(t('s_' + k))}">${icon(k)}${g.countOf(p, k)}</span>`).join('')}</div>` : ''}
+      ${p.own.length ? `<div class="chips">${UI.ALL.filter(k => !UG.NUKE[k] && k !== 'pdest' && k !== 'reinforce' && g.countOf(p, k)).map(k => `<span title="${esc(t('s_' + k))}">${icon(k)}${g.countOf(p, k)}</span>`).join('')}</div>` : ''}
       <div class="tt-s" style="margin-top:8px">${t('info_worlds')}</div>
       ${ws.slice(0, 8).map(([w, n]) => `<div class="tt-r"><span>${esc(UG.wname(g.sys.worlds[w]))}</span><b>${UG.fmtPct(n / g.sys.worlds[w].size, 0)}</b></div>`).join('')}`);
   };
@@ -229,7 +246,7 @@
     setTimeout(() => el.remove(), 7000);
   };
   // Some messages would flood the screen, so each kind waits this many ms before it may show again.
-  const GAP = { lostTrader: 20000, nukeSeen: 15000, ally: 9000, shipBack: 6000, lost: 900, captured: 900, capture: 900, shotDrop: 5000, nukeIn: 2500, fell: 1500 };
+  const GAP = { laserHit: 2000, doomSeen: 4000, lostTrader: 20000, nukeSeen: 15000, ally: 9000, shipBack: 6000, lost: 900, captured: 900, capture: 900, shotDrop: 5000, nukeIn: 2500, fell: 1500 };
   const lastAt = {};
   UI.event = function (e) {
     const g = app.game, me = g.human, name = id => (g.players[id] ? g.players[id].name : '');
@@ -238,21 +255,51 @@
       if (now - (lastAt[e.k] || -1e9) < GAP[e.k]) return;
       lastAt[e.k] = now;
     }
-    const sn = e.s ? t('s_' + e.s) : '';
+    const sn = e.s ? t('s_' + e.s) : '', wn = w => UG.wname(g.sys.worlds[w]);
     const say = (k, kind, v) => UI.toast(t('e_' + k, Object.assign({ x: e.x, y: e.y, s: sn }, v)), kind);
+    const sound = { conquered: 'conquer', attacked: 'warn', shipIncoming: 'warn', captured: 'warn', capture: 'build', built: 'built', allyMe: 'ally', betray: 'betray', nukeHit: 'warn', laserHit: 'warn' }[e.k];
+    if (sound) UG.Snd.play(sound);
     switch (e.k) {
+      case 'unlock': UI.unlocked(e.s); break;
+      case 'disaster': UG.Snd.siren(); break;
+      case 'laserHit': say('laserHit', 'bad'); break;
+      case 'doomMe': case 'doomSeen': say(e.k, e.k === 'doomMe' ? 'bad' : 'info', { w: wn(e.w) }); if (e.k === 'doomMe') UG.Snd.siren(); break;
+      case 'doomCharge': UG.Snd.play('charge'); if (e.mine || g.players[me].pw[e.w]) UI.alert(icon('pdest') + ' ' + esc(t('e_doomCharge', { w: wn(e.w) }))); break;
+      case 'doomFire': say('doomFire', 'info', { w: wn(e.w) }); UG.Snd.play('nuke'); break;
       case 'conquered': say('conquered', 'good', { c: fmt(e.c) }); break;
       case 'attacked': say('attacked', 'bad', { n: fmt(e.n) }); break;
       case 'shipIncoming': case 'shipLanded': case 'captured': case 'lost': case 'lostShip': case 'lostDrop': case 'lostTrader': case 'nukeLost': case 'nukeHit': say(e.k, 'bad'); break;
       case 'myShipLanded': case 'capture': case 'sank': case 'shotDrop': case 'nukeStopped': case 'nukeDone': say(e.k, 'good'); break;
       case 'fell': case 'shipBack': case 'nukeSeen': case 'allyEnd': say(e.k, 'info'); break;
       case 'built': if (e.n > 1) say('builtUp', 'good', { n: e.n }); else say('built', 'good'); break;
-      case 'ally': if (mine) say('allyMe', 'good', { x: name(e.a === me ? e.b : e.a) }); else say('ally2', 'info', { x: name(e.a), y: name(e.b) }); break;
+      case 'ally': if (mine) UG.Snd.play('ally'); if (mine) say('allyMe', 'good', { x: name(e.a === me ? e.b : e.a) }); else say('ally2', 'info', { x: name(e.a), y: name(e.b) }); break;
       case 'betray': if (e.a === me) say('betrayMe', 'bad', { x: name(e.b) }); else if (e.b === me) say('betrayed', 'bad', { x: name(e.a) }); break;
-      case 'nukeIn': UI.alert(icon(e.n) + ' ' + esc(t('e_nukeIn', { x: e.x }))); break;
-      case 'dead': UI.over('dead', g.players[me].killedBy); break;
-      case 'win': UI.over(e.id === me ? 'win' : 'lost', e.id); break;
+      case 'nukeIn': UG.Snd.siren(); UI.alert(icon(e.n) + ' ' + esc(t('e_nukeIn', { x: e.x }))); break;
+      case 'dead': UG.Snd.lose(); UI.over('dead', g.players[me].killedBy); break;
+      case 'win': UG.Snd[e.id === me ? 'win' : 'lose'](); UI.over(e.id === me ? 'win' : 'lost', e.id); break;
     }
+  };
+  // A card for every tool that opens, one after another.
+  const queue = [];
+  let showing = false;
+  UI.unlocked = function (k) { queue.push(k); if (!showing) nextCard(); };
+  function nextCard() {
+    const k = queue.shift();
+    showing = !!k;
+    show('unlock', showing);
+    if (!k) return;
+    (app.fresh = app.fresh || {})[k] = performance.now() + 9000;
+    $('unlock').innerHTML = `<div class="uic">${icon(k)}</div><div><small>${t('new_t')}</small><b>${t('s_' + k)}</b><p>${t('d_' + k)}</p></div>`;
+    UG.Snd.play('unlock'); setTimeout(() => UG.Snd.play('unlock2'), 230);
+    setTimeout(nextCard, 5200);
+  }
+  UI.disasterCard = function () {
+    const g = app.game, D = g.disaster;
+    show('disaster', !!D);
+    if (!D) return;
+    const soon = g.tick < D.at, n = soon ? Math.ceil((D.at - g.tick) / 10) : D.left;
+    $('disaster').className = 'panel ' + D.k;
+    set('disaster', `<div class="dic">${icon(D.k)}</div><div class="dtx"><small>${t(soon ? 'dis_soon' : 'dis_now')}</small><b>${t('dis_' + D.k)}</b><span>${t('dis_' + D.k + '_d')}</span></div><div class="dn"><b>${n}</b><small>${t(soon ? 'sec' : 'left_n')}</small></div>`);
   };
   let alertTimer = 0;
   UI.alert = function (html) {
@@ -266,33 +313,54 @@
   // What still stands between the human and buying this: an error key, or null.
   UI.blocked = function (k) {
     const g = app.game, h = g.players[g.human];
-    if (k === 'station' && !app.rim) return 'rim';
+    if (!g.unlocked(h, k)) return 'locked';
+    if (UG.STRUCT[k] && UG.STRUCT[k].edge && !app.rim) return 'rim';
+    if (k === 'laser' || k === 'orbital') { if (g.gunOf(h, k)) return g.gunWait(h, k) ? 'reloading_gun' : null; if (g.countOf(h, k)) return 'busy'; }
+    if (k === 'dyson' && g.countOf(h, k)) return 'one_only';
+    if (k === 'reinforce') { if (g.reinforceWait(h)) return 'reloading_gun'; if (h.troops >= g.cap(h) * 0.98) return 'full'; }
+    if (k === 'pdest') { if (!g.stationsOf(h).length) return 'need_station'; if (g.doom.some(d => !d.dead && d.owner === h.id)) return 'one_only'; }
     if (UG.UNIT[k]) { if (!g.stationsOf(h).length) return 'need_station'; if (g.fleetOf(h.id).length >= g.fleetCap(h)) return 'fleet_full'; }
     if (UG.NUKE[k]) { if (!h.own.some(s => s.key === 'silo' && s.level)) return 'need_silo'; if (!g.silosReady(h)) return 'reloading'; }
     return h.credits < g.priceOf(h, k) ? 'poor' : null;
   };
+  const short = n => fmt(n).replace(/[.,]0+(?=\D|$)/, '').replace(/([.,]\d)0(?=\D)/, '$1');
   UI.slot = function (k) {
-    const g = app.game, h = g.players[g.human], i = UI.KEYS.indexOf(k), n = UG.NUKE[k] ? 0 : g.countOf(h, k), why = UI.blocked(k), ready = UG.NUKE[k] ? g.silosReady(h) : 0;
-    const cls = why === 'poor' ? 'poor' : why ? 'lock' : 'can', on = app.tool && app.tool.key === k ? ' on' : '';
-    return `<div class="slot ${cls}${on}" data-slot="${k}" data-act="tool" data-v="${k}"><small>${(i + 1) % 10}</small>${n ? `<em>×${n}</em>` : ''}${ready ? `<u>●${ready}</u>` : ''}${icon(k)}<b>${fmt(g.priceOf(h, k)).replace(/[.,]0+(?=\D|$)/, '').replace(/([.,]\d)0(?=\D)/, '$1')}</b></div>`;
+    const g = app.game, h = g.players[g.human], n = UG.NUKE[k] || k === 'pdest' || k === 'reinforce' ? 0 : g.countOf(h, k), why = UI.blocked(k), ready = UG.NUKE[k] ? g.silosReady(h) : 0;
+    const gun = (k === 'laser' || k === 'orbital') && n, wait = gun && g.gunOf(h, k) ? g.gunWait(h, k) : k === 'reinforce' ? g.reinforceWait(h) : 0;
+    const cls = why === 'poor' ? 'poor' : why ? 'lock' : gun ? 'can gun' : 'can', on = app.tool && app.tool.key === k ? ' on' : '', fresh = app.fresh && app.fresh[k] > performance.now() ? ' fresh' : '';
+    const label = wait ? Math.ceil(wait / 10) + (UG.lang === 'tr' ? ' sn' : ' s') : gun ? (why ? '...' : t('fire')) : k === 'dyson' && n ? '+70K' : short(g.priceOf(h, k));
+    return `<div class="slot ${cls}${on}${fresh}" data-slot="${k}" data-act="tool" data-v="${k}"><small>${hotkey(k)}</small>${n ? `<em>×${n}</em>` : ''}${ready ? `<u>●${ready}</u>` : ''}${icon(k)}<b>${label}</b></div>`;
+  };
+  UI.lockedSlot = k => `<div class="slot next" data-slot="${k}">${icon(k, 'ghost')}${icon('lock', 'pad')}<b>${UG.fmtPct(UG.UNLOCK[k], 1).replace(/[.,]0(?=%|$)/, '')}</b></div>`;
+  // Gives the buttons a row of their own when they no longer fit beside the numbers.
+  UI.fitBar = function (n) {
+    const w = window.innerWidth, one = w > 1420 ? 52 : 44, tall = n * one + 90 + (w > 1250 ? 690 : 520) > w - 20;
+    document.body.classList.toggle('tall', tall);
+    const bar = Math.min(w - 20, Math.max(660, n * 52 + 110));
+    $('bottombar').style.width = tall ? bar + 'px' : '';
+    // shrink the buttons rather than let them run off a small window
+    $('bottombar').style.setProperty('--slot', tall ? UG.clamp(Math.floor((bar - 74) / n) - 4, 28, 48) + 'px' : w > 1420 ? '48px' : '40px');
   };
   UI.slotTip = function () {
     const k = app.slotHover, g = app.game, el = k && document.querySelector(`[data-slot="${k}"]`), h = g && g.players[g.human];
     if (!el || !h || app.mode !== 'game') return;
     const row = (a, b, c) => `<div class="tt-r"><span>${a}</span><b class="${c || ''}">${b}</b></div>`;
     let html;
-    if (k === 'arsenal') html = `<div class="tt-h"><b>${t('arsenal')}</b></div><div class="tt-s">${t('locked')}</div>`;
-    else {
-      const price = g.priceOf(h, k), why = UI.blocked(k), d = UG.NUKE[k];
-      html = `<div class="tt-h"><b>${t('s_' + k)}</b><span class="tag neutral">${(UI.KEYS.indexOf(k) + 1) % 10}</span></div>` + row(t('cost'), fmt(price) + ' ' + t('credits_l'), 'gold');
+    if (!g.unlocked(h, k)) {
+      html = `<div class="tt-h"><b>${t('s_' + k)}</b><span class="tag neutral">${t('next_t')}</span></div><div class="tt-d">${t('d_' + k)}</div>
+        <div class="prog"><i style="width:${Math.min(100, h.peak / UG.UNLOCK[k] * 100).toFixed(0)}%"></i></div><div class="tt-a gold">${t('opens_at', { p: UG.fmtPct(UG.UNLOCK[k], 1) })}</div>`;
+    } else {
+      const price = g.priceOf(h, k), why = UI.blocked(k), d = UG.NUKE[k], gun = (k === 'laser' || k === 'orbital') && g.countOf(h, k);
+      html = `<div class="tt-h"><b>${t('s_' + k)}</b><span class="tag neutral">${hotkey(k)}</span></div>`;
+      if (!gun && !(k === 'dyson' && why === 'one_only')) html += row(t('cost'), fmt(price) + ' ' + t('credits_l'), 'gold');
       if (d) html += row(t('blast'), t('tiles_n', { a: d.outer, b: d.inner })) + (g.silosReady(h) ? row(t('s_silo'), t('ready_n', { n: g.silosReady(h) }), 'green') : '');
-      else html += row(t('owned'), UG.UNIT[k] ? `${g.countOf(h, k)} (${g.fleetOf(h.id).length}/${g.fleetCap(h)})` : g.countOf(h, k));
+      else if (UG.UNIT[k] || UG.STRUCT[k]) html += row(t('owned'), UG.UNIT[k] ? `${g.countOf(h, k)} (${g.fleetOf(h.id).length}/${g.fleetCap(h)})` : g.countOf(h, k));
       if (UG.STRUCT[k]) html += row(t('each'), t('x_' + k), 'blue');
       if (why === 'poor' && h.income > 0) html += row(t('afford_in'), UG.fmtTime(Math.ceil((price - h.credits) / h.income)), 'red');
       html += `<div class="tt-d">${t('d_' + k)}</div>`;
       if (why === 'poor') html += `<div class="tt-a red">${t('need_more', { n: fmt(price - h.credits) })}</div>`;
       else if (why) html += `<div class="tt-a red">${t('w_' + why)}</div>`;
-      else html += `<div class="tt-a blue">${t(UG.STRUCT[k] ? 'b_build' : UG.UNIT[k] ? 'b_ship' : 'b_aim')}</div>`;
+      else if (k !== 'reinforce') html += `<div class="tt-a blue">${t('b_' + UI.toolType(k).replace('nuke', 'aim'))}</div>`;
     }
     set('tip', html);
     show('tip', true);
@@ -301,12 +369,20 @@
     box.style.top = Math.max(8, r.top - box.offsetHeight - 14) + 'px';
   };
 
+  UI.toolType = function (k) {
+    const g = app.game, h = g.players[g.human];
+    if ((k === 'laser' || k === 'orbital') && g.gunOf(h, k)) return 'gun';
+    return { orbital: 'orbit', dyson: 'sun', pdest: 'doom' }[k] || (UG.STRUCT[k] ? 'build' : UG.UNIT[k] ? 'ship' : 'nuke');
+  };
+
   // What the tool in hand expects next, shown above the bar.
   UI.toolBanner = function () {
     const o = app.tool, n = app.ren.selected.size;
     let text = '', cls = '';
     if (o && o.type === 'build') { const pl = o.plan; text = pl && pl.why ? t('w_' + pl.why) : pl && pl.up ? t('b_up', { n: pl.up.level + 1 }) : t('b_build'); cls = pl && pl.why ? 'red' : 'green'; }
     else if (o && o.type === 'ship') { text = t('b_ship'); cls = 'blue'; }
+    else if (o && o.type === 'doom') { text = o.lock >= 0 ? t('b_doom2') : t('b_doom'); cls = o.lock >= 0 ? 'red' : 'gold'; }
+    else if (o && o.type !== 'nuke') { text = t('b_' + o.type); cls = 'gold'; }
     else if (o) { text = t(o.lock >= 0 ? 'b_fire' : 'b_aim'); cls = o.lock >= 0 ? 'red' : 'gold'; }
     else if (n) { text = t('b_sel', { n }); cls = 'blue'; }
     show('toolbar', !!text);
@@ -326,6 +402,7 @@
   UI.offerPanel = function () {
     const g = app.game, o = g.offer;
     show('offer', !!o);
+    if (o && app.offerSeen !== o) { app.offerSeen = o; UG.Snd.play('offer'); }
     if (o) set('offer', `<div>${icon('ally')} <b>${esc(t('offer_t', { x: g.players[o.from].name }))}</b></div><div class="obtns"><button class="yes" data-act="offer-yes">${t('accept')}</button><button data-act="offer-no">${t('decline')} (${Math.max(0, Math.ceil((o.until - g.tick) / 10))})</button></div>`);
   };
   UI.banner = function (html) {
@@ -365,7 +442,7 @@
     const g = app.game, p = g.players[id], lead = g.players[g.leader];
     const time = UG.fmtTime(g.tick / UG.TICKS_PER_SEC);
     let title, desc;
-    if (kind === 'dead') { title = t('elim_t'); desc = t('elim_d', { x: p ? p.name : '?', t: time }); }
+    if (kind === 'dead') { title = t('elim_t'); desc = t('elim_d', { x: p ? p.name : t('disaster'), t: time }); }
     else if (kind === 'win') { title = t('win_t'); desc = t('win_d', { t: time }); }
     else { title = t('lost_t'); desc = t('lost_d', { x: p.name }); }
     app.modal = 'over';
