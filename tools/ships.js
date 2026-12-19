@@ -154,14 +154,14 @@ function fin(m, z, b, x0, x1, r0, r1, sweep, th, mt) {
 }
 function atomic(a) {
   const m = new Model();
-  m.turned(0, 0, a, () => { m.rod([-6, 0, 2.4], [4, 0, 2.4], 1.35, 1.35, 'white', x => (x > 3 && x < 4 ? 'dark' : x > -2 && x < -0.8 ? 'red' : x < -4 ? 'steel2' : null)); m.rod([4, 0, 2.4], [8.4, 0, 2.4], 1.35, 0.1, 'yellow'); for (let i = 0; i < 4; i++) { const b = i * TAU / 4 + 0.78; fin(m, 2.4, b, -6.4, -2.6, 1.1, 3.2, 2, 0.36, 'red'); } engine(m, -6.6, 0, 2.4, 1.1, 0.8); });
+  m.turned(0, 0, a, () => { m.rod([-6, 0, 2.4], [4, 0, 2.4], 1.35, 1.35, 'white', x => (x > 3 && x < 4 ? 'dark' : x > -2 && x < -0.8 ? 'red' : x < -4 ? 'steel2' : null)); m.rod([4, 0, 2.4], [8.4, 0, 2.4], 1.35, 0.1, 'yellow'); for (let i = 0; i < 4; i++) { const b = i * TAU / 4 + 0.78; fin(m, 2.4, b, -6.4, -2.6, 1.1, 3.2, 2, 0.36, 'matte'); } engine(m, -6.6, 0, 2.4, 1.1, 0.8); });
   return { m };
 }
 function hydrogen(a) {
   const m = new Model();
   m.turned(0, 0, a, () => {
     m.rod([-9, 0, 4], [6, 0, 4], 3.3, 3.3, 'white', (x, y, z) => (x > 4.6 && x < 6.6 ? 'dark' : x > 2 && x < 4 ? (mod(Math.atan2(y, z - 3.3) * 10 / TAU, 1) < 0.5 ? 'yellow' : 'dark') : x < -5.4 ? 'steel2' : mod(x + 40, 2.6) < 0.14 ? 'steel2' : null)); m.rod([6, 0, 4], [10, 0, 4], 3.3, 2.5, 'red'); m.ball(10, 0, 4, 2.5, 'red'); m.rod([11.6, 0, 4], [14.6, 0, 4], 0.4, 0.15, 'steel');
-    for (let i = 0; i < 4; i++) { const b = i * TAU / 4 + 0.78, c = Math.cos(b), s = Math.sin(b); fin(m, 4, b, -10.4, -4, 2.9, 7, 3.4, 0.7, 'red'); m.rod([-10, c * 3.1, 4 + s * 3.1], [-3, c * 3.1, 4 + s * 3.1], 0.7, 0.5, 'steel2'); } engine(m, -10.6, 0, 4, 2.7, 2);
+    for (let i = 0; i < 4; i++) { const b = i * TAU / 4 + 0.78, c = Math.cos(b), s = Math.sin(b); fin(m, 4, b, -10.4, -4, 2.9, 7, 3.4, 0.7, 'matte'); m.rod([-10, c * 3.1, 4 + s * 3.1], [-3, c * 3.1, 4 + s * 3.1], 0.7, 0.5, 'steel2'); } engine(m, -10.6, 0, 4, 2.7, 2);
   });
   return { m };
 }
