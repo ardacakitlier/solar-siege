@@ -6,7 +6,7 @@
   const app = UG.app = {
     game: null, ren: null, mode: 'menu', pct: 0.25, paused: false, modal: null,
     opts: { difficulty: UG.store.get('solarsiege.diff') || 'standard', name: UG.store.get('solarsiege.name') || '' },
-    deployAt: 0, contactsW: null, rim: 0, infoId: 0, boardOpen: false, ringTile: -1, mouse: null, wasProt: false
+    deployAt: 0, contactsW: null, rim: 0, infoId: 0, boardOpen: false, ringTile: -1, mouse: null, wasProt: false, tool: null, slotHover: null
   };
   if (!UG.DIFF[app.opts.difficulty]) app.opts.difficulty = 'standard';
   let sys = null;
@@ -46,7 +46,9 @@
     app.ren.labels = true;
     app.ren.marker = -1;
     app.ren.fitAll();
-    Object.assign(app, { mode: 'game', deployAt: 0, pct: 0.25, paused: false, infoId: 0, boardOpen: false, contactsW: null, rim: 0, wasProt: false });
+    Object.assign(app, { mode: 'game', deployAt: 0, pct: 0.25, paused: false, infoId: 0, boardOpen: false, contactsW: null, rim: 0, wasProt: false, slotHover: null });
+    setTool(null);
+    app.ren.selected.clear();
     UI.reset();
     UI.modal(null); UI.closeRing(); UI.bigtext(null);
     show('menu', false); show('shade', false); show('hud', false);
@@ -90,6 +92,7 @@
         acc += dt;
         let n = 0;
         while (acc >= 100 && n < 6) {
+          app.ren.keep();
           g.step();
           acc -= 100;
           n++;
@@ -105,7 +108,8 @@
       if (now - hudT > 200 && g.phase !== 'spawn') {
         hudT = now;
         UI.hud();
-        if (app.mouse) hover(false);
+        if (app.slotHover) UI.slotTip();
+        else if (app.mouse) hover(false);
       }
     } else if (app.mode === 'menu') {
       const c = app.ren.cam, wide = cv.width > 900;
@@ -113,6 +117,7 @@
       c.x = (wide ? -cv.width * 0.17 / c.z : 0) + 60 + Math.sin(now / 24000) * 120;
       c.y = 130 + Math.cos(now / 19000) * 90;
     }
+    app.ren.alpha = app.mode === 'game' && g.phase === 'play' ? Math.min(1, acc / 100) : 1;
     app.ren.flush();
     app.ren.draw(now);
     requestAnimationFrame(frame);
@@ -125,6 +130,13 @@
     if (!app.mouse || app.mode !== 'game') return;
     const tt = app.ren.tileAt(app.mouse[0], app.mouse[1]);
     app.ren.hover = tt;
+    [app.ren.hoverX, app.ren.hoverY] = app.ren.toSpace(app.mouse[0], app.mouse[1]);
+    const o = app.tool;
+    if (o) {
+      o.x = app.ren.hoverX; o.y = app.ren.hoverY;
+      if (o.type === 'build') o.plan = app.game.plan(app.game.players[app.game.human], o.key, tt);
+      if (move) UI.toolBanner();
+    }
     if (down && down.moved) { UI.hideTip(); return; }
     UI.tip(tt, app.mouse[0], app.mouse[1]);
   }
@@ -149,7 +161,7 @@
     hover(true);
   });
   cv.addEventListener('pointerup', e => {
-    if (down && !down.moved && e.button === 0) click(e.clientX, e.clientY);
+    if (down && !down.moved && e.button === 0) click(e.clientX, e.clientY, e.shiftKey);
     down = null;
   });
   cv.addEventListener('pointerleave', () => { app.mouse = null; app.ren.hover = -1; UI.hideTip(); });
@@ -163,11 +175,13 @@
     e.preventDefault();
     const g = app.game;
     if (app.mode !== 'game' || g.phase !== 'play' || app.modal) return;
-    const tt = app.ren.tileAt(e.clientX, e.clientY);
+    if (app.tool) { setTool(null); return; }
+    const tt = app.ren.tileAt(e.clientX, e.clientY), sel = app.ren.selected, mine = g.fleetOf(g.human);
+    if (sel.size || (tt < 0 && mine.length)) { orderShips(sel.size ? [...sel] : mine.map(q => q.id), e.clientX, e.clientY); return; }
     if (tt >= 0) UI.ring(tt, e.clientX, e.clientY);
   });
 
-  function click(x, y) {
+  function click(x, y, shift) {
     const g = app.game;
     if (app.mode !== 'game' || app.modal) return;
     const tt = app.ren.tileAt(x, y);
@@ -181,7 +195,65 @@
       }
       return;
     }
-    if (tt >= 0 && g.phase === 'play') act(tt, 'auto');
+    if (g.phase !== 'play') return;
+    if (app.tool) { useTool(tt, x, y, shift); return; }
+    const hit = shipAt(x, y), sel = app.ren.selected;
+    if (hit) { if (sel.has(hit.id)) sel.delete(hit.id); else sel.add(hit.id); UI.hud(); return; }
+    if (sel.size) { orderShips([...sel], x, y); return; }
+    if (tt >= 0) act(tt, 'auto');
+  }
+
+  // ---------- tools: building, buying ships, aiming missiles ----------
+  function setTool(key) {
+    if (!key || (app.tool && app.tool.key === key)) app.tool = null;
+    else app.tool = { type: UG.STRUCT[key] ? 'build' : UG.UNIT[key] ? 'ship' : 'nuke', key, lock: -1, x: null, y: null, plan: null };
+    if (app.ren) { app.ren.tool = app.tool; if (app.tool) app.ren.selected.clear(); }
+    if (app.mode === 'game' && app.game.phase === 'play') { UI.hideTip(); UI.hud(); }
+  }
+  function pickTool(key) {
+    const g = app.game, h = g.players[g.human];
+    if (app.mode !== 'game' || g.phase !== 'play' || !h || !h.alive || app.modal) return;
+    const why = UI.blocked(key);
+    if (why && !(app.tool && app.tool.key === key)) { UI.toast(t('s_' + key) + ': ' + t('w_' + why), 'info'); return; }
+    setTool(key);
+  }
+  function useTool(tt, x, y, shift) {
+    const g = app.game, o = app.tool, [sx, sy] = app.ren.toSpace(x, y);
+    let r;
+    if (o.type === 'build') r = g.build(g.human, o.key, tt);
+    else if (o.type === 'ship') {
+      r = g.buyShip(g.human, o.key, sx, sy);
+      if (typeof r === 'object') { app.ren.ping = { x: sx, y: sy, at: performance.now() }; UI.toast(t('e_bought', { s: t('s_' + o.key) }), 'good'); }
+    } else {
+      if (tt < 0) return;
+      const [lx, ly] = o.lock >= 0 ? UG.tileXY(g.sys, o.lock) : [1e9, 1e9];
+      if (Math.hypot(lx - sx, ly - sy) > Math.max(6, 14 / app.ren.cam.z)) {
+        if (g.owner[tt] === g.human) UI.toast(t('w_own_target'), 'info');
+        else { o.lock = tt; UI.toolBanner(); }
+        return;
+      }
+      r = g.launchNuke(g.human, o.key, o.lock);
+    }
+    if (typeof r === 'string') { UI.toast(t('w_' + r), 'info'); return; }
+    // Shift keeps the tool in hand for another one
+    if (shift && !UI.blocked(o.key)) { o.lock = -1; hover(true); UI.hud(); } else setTool(null);
+  }
+  function shipAt(x, y) {
+    const g = app.game;
+    let best = null, bd = 15;
+    for (const s of g.fleetOf(g.human)) {
+      const [sx, sy] = app.ren.toScreen(s.x, s.y), d = Math.hypot(sx - x, sy - y);
+      if (d < Math.max(bd, 0) && d < Math.max(15, 13 * app.ren.cam.z * 0.7)) { bd = d; best = s; }
+    }
+    return best;
+  }
+  function orderShips(ids, x, y) {
+    const g = app.game, [sx, sy] = app.ren.toSpace(x, y), n = g.sendShips(ids, sx, sy);
+    if (!n) return;
+    app.ren.ping = { x: sx, y: sy, at: performance.now() };
+    app.ren.selected.clear();
+    UI.toast(t('e_sent', { n }), 'good');
+    UI.hud();
   }
 
   // how: 'auto' (attack if we border it on that world, else dropship), 'attack' or 'ship'
@@ -190,6 +262,7 @@
     if (!h || !h.alive) return;
     const o = g.owner[tt];
     if (o === g.human) return;
+    if (o && g.allied(g.human, o)) { UI.toast(t('your_ally'), 'info'); return; }
     const w = g.sys.worldOf[tt], troops = h.troops * app.pct;
     const borders = app.contactsW && app.contactsW.get(o * 64 + w);
     if (how !== 'ship' && borders) {
@@ -211,6 +284,16 @@
     else UI.bigtext(null);
     UI.hud();
   }
+  // Selects every ship, or none if all were selected.
+  function pickShips() {
+    const g = app.game, sel = app.ren.selected;
+    if (app.mode !== 'game' || !g.human) return;
+    const list = g.fleetOf(g.human), all = sel.size === list.length;
+    setTool(null);
+    sel.clear();
+    if (!all) for (const s of list) sel.add(s.id);
+    UI.hud();
+  }
   function focusHome() {
     const g = app.game, h = g.players[g.human];
     if (!h || !h.alive) return;
@@ -220,14 +303,19 @@
   window.addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') { if (e.key === 'Enter' && app.mode === 'menu') startMatch(); return; }
     const c = app.ren.cam, step = 90 / c.z;
+    const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+    if (digit && app.mode === 'game') { pickTool(UI.KEYS[(+digit[1] + 9) % 10]); return; }
     switch (e.code) {
       case 'Space': e.preventDefault(); togglePause(); break;
       case 'Escape':
-        if (!$('ring').classList.contains('hidden')) UI.closeRing();
+        if (app.tool) setTool(null);
+        else if (app.ren.selected.size) { app.ren.selected.clear(); UI.hud(); }
+        else if (!$('ring').classList.contains('hidden')) UI.closeRing();
         else if (app.modal && app.modal !== 'over') UI.modal(null);
         else if (app.mode === 'game' && !app.modal) UI.pauseMenu();
         break;
       case 'KeyH': focusHome(); break;
+      case 'KeyF': pickShips(); break;
       case 'Equal': case 'NumpadAdd': app.ren.zoomAt(cv.width / 2, cv.height / 2, 1.25); break;
       case 'Minus': case 'NumpadSubtract': app.ren.zoomAt(cv.width / 2, cv.height / 2, 0.8); break;
       case 'KeyW': case 'ArrowUp': c.y -= step; break;
@@ -238,6 +326,14 @@
     app.ren.clampCam();
   });
   window.addEventListener('resize', () => app.ren.resize());
+
+  // The bar's buttons explain themselves while the mouse is over them.
+  document.addEventListener('pointermove', e => {
+    const el = e.target.closest && e.target.closest('[data-slot]'), k = el ? el.dataset.slot : null;
+    if (k === app.slotHover) return;
+    app.slotHover = k;
+    if (k) UI.slotTip(); else UI.hideTip();
+  });
 
   // Buttons anywhere in the page.
   document.addEventListener('pointerdown', e => {
@@ -264,6 +360,21 @@
       case 'pct': app.pct = +v; UI.hud(); break;
       case 'board': app.boardOpen = !app.boardOpen; UI.hud(); break;
       case 'retreat': g.retreat(id); UI.hud(); break;
+      case 'tool': pickTool(v); break;
+      case 'ships-all': pickShips(); break;
+      case 'ship-pick': { const sel = app.ren.selected; setTool(null); if (sel.has(id)) sel.delete(id); else sel.add(id); UI.hud(); break; }
+      case 'offer-yes': g.answer(true); UI.hud(); break;
+      case 'offer-no': g.answer(false); UI.hud(); break;
+      case 'ring-fleet': { UI.closeRing(); const [x, y] = app.ren.toScreen(...UG.tileXY(g.sys, app.ringTile)); orderShips(g.fleetOf(g.human).map(q => q.id), x, y); break; }
+      case 'ring-ally': {
+        UI.closeRing();
+        const o = g.owner[app.ringTile], q = g.players[o];
+        if (!q) break;
+        if (g.allied(g.human, o)) g.breakAlly(g.human, o);
+        else { const r = g.propose(o); if (r !== 'yes') UI.toast(t('e_' + r, { x: q.name }), 'info'); }
+        UI.hud();
+        break;
+      }
       case 'showp': { const p = g.players[id]; if (p && p.alive) app.ren.focusWorld(g.sys.worlds[g.homeOf(p)], 0.8); break; }
       case 'info-close': app.infoId = 0; UI.hud(); break;
       case 'ring-attack': UI.closeRing(); act(app.ringTile, 'attack'); break;

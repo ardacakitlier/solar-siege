@@ -16,10 +16,11 @@
   const show = (id, on) => $(id).classList.toggle('hidden', !on);
 
   const SLOTS = [
-    ['structures', [['s_colony', '100K'], ['s_station', '50K'], ['s_factory', '10K'], ['s_defense', '50K'], ['s_mdefense', '1M'], ['s_silo', '1M']]],
-    ['fleet', [['s_starship', '250K'], ['s_destroyer', '5M']]],
-    ['weapons', [['s_atomic', '750K'], ['s_hydrogen', '3.5M']]]
+    ['structures', ['colony', 'station', 'factory', 'defense', 'mdefense', 'silo']],
+    ['fleet', ['starship', 'destroyer']],
+    ['weapons', ['atomic', 'hydrogen']]
   ];
+  UI.KEYS = SLOTS.flatMap(x => x[1]);
 
   UI.init = function (a) { app = a; };
   UI.reset = function () { for (const k in cache) delete cache[k]; };
@@ -72,13 +73,14 @@
     show('board', app.boardOpen);
     UI.attacks();
     UI.infoPanel();
+    UI.fleetPanel();
+    UI.offerPanel();
+    UI.toolBanner();
     const cap = g.cap(h), rate = h.alive ? g.growth(h) : 0;
     let war = 0;
     for (const a of g.attacks) if (!a.dead && a.from === h.id) war += a.troops;
     for (const s of g.ships) if (!s.dead && s.from === h.id) war += s.troops;
-    let n = 1;
-    const slots = SLOTS.map(([gk, items]) => `<div class="grp"><small>${t(gk)}</small><div class="row">${items.map(([k, price]) =>
-      `<div class="slot" title="${esc(t(k) + ' · ' + t('locked'))}"><small>${(n++) % 10}</small>${icon(k.slice(2))}<b>${price}</b></div>`).join('')}</div></div>`).join('');
+    const slots = SLOTS.map(([gk, keys]) => `<div class="grp"><small>${t(gk)}</small><div class="row">${keys.map(UI.slot).join('')}</div></div>`).join('');
     set('bottombar', `
       <div class="bb me"><i class="sw" style="background:${h.color}"></i><div><b>${esc(h.name)}</b><small>${t('of_worlds', { p: pct(you) })}</small></div></div>
       <div class="bb troops"><div class="lbl"><span>${icon('troops')} ${t('troops')}</span><span class="${rate >= 0 ? 'green' : 'red'}">${rate >= 0 ? '+' : '-'}${fmt(Math.abs(rate))}${t('per_s')}</span></div>
@@ -87,8 +89,8 @@
         ${war >= 1 ? `<small class="war">${t('at_war', { n: fmt(war) })}</small>` : ''}</div>
       <div class="bb atk"><div class="lbl"><span>${icon('attack')} ${t('attack')}</span><span class="gold">${Math.round(app.pct * 100)}%</span></div>
         <div class="pcts">${[0.1, 0.25, 0.35, 0.5, 0.75].map(v => `<button data-act="pct" data-v="${v}" class="${app.pct === v ? 'on' : ''}">${Math.round(v * 100)}%</button>`).join('')}</div></div>
-      <div class="bb cred"><div class="lbl"><span>${icon('credits')} ${t('credits')}</span><span class="green">+${fmt(h.alive ? 1000 : 0)}${t('per_s')}</span></div><div class="big gold">${fmt(h.credits)}</div></div>
-      <div class="bb slots">${slots}<div class="grp"><small>${t('unlocks')}</small><div class="row"><div class="slot arsenal" title="${esc(t('arsenal') + ' · ' + t('locked'))}">${icon('star')}<b>${t('arsenal')}</b></div></div></div></div>`);
+      <div class="bb cred"><div class="lbl"><span>${icon('credits')} ${t('credits')}</span><span class="green">+${fmt(h.alive ? h.income : 0)}${t('per_s')}</span></div><div class="big gold">${fmt(h.credits)}</div></div>
+      <div class="bb slots">${slots}<div class="grp"><small>${t('unlocks')}</small><div class="row"><div class="slot arsenal" data-slot="arsenal">${icon('star')}<b>${t('arsenal')}</b></div></div></div></div>`);
   };
 
   UI.attacks = function () {
@@ -110,6 +112,12 @@
       if (s.from === hid) { o++; rows.push(`<div class="arow">${icon('ship')}<span class="nm">${esc(t('ship_to', { x: wn }))}</span><b>${fmt(s.troops)}</b></div>`); }
       else if (s.to === hid) { i++; rows.push(`<div class="arow in">${icon('ship', 'red')}<span class="nm">${esc(g.players[s.from].name)}</span><b class="red">${fmt(s.troops)}</b></div>`); }
     }
+    for (const m of g.missiles) {
+      if (m.dead || (m.owner !== hid && m.to !== hid)) continue;
+      const mine = m.owner === hid, left = Math.ceil((m.len - m.d) / UG.NUKE[m.key].speed / UG.TICKS_PER_SEC);
+      if (mine) o++; else i++;
+      rows.unshift(`<div class="arow ${mine ? '' : 'in'}">${icon(m.key, mine ? 'gold' : 'red')}<span class="nm">${esc(mine ? t('s_' + m.key) : g.players[m.owner].name)}</span><b class="${mine ? '' : 'red'}">${left} sn</b></div>`.replace(' sn<', UG.lang === 'tr' ? ' sn<' : ' s<'));
+    }
     show('attacks', rows.length > 0);
     if (rows.length) set('attacks', `<div class="ah"><span>${icon('attack')} ${t('attacks')}</span><small class="dim">${t('out_in', { o, i })}</small></div>` + rows.slice(0, 8).join(''));
   };
@@ -126,6 +134,7 @@
       <div class="tt-s">${t('k_' + p.kind)}</div>
       <div class="tt-r"><span>${t('tt_troops')}</span><b>${fmt(p.troops)}</b></div>
       <div class="tt-r"><span>${t('tt_land')}</span><b>${pct(g.share(p))}</b></div>
+      ${p.own.length ? `<div class="chips">${UI.KEYS.filter(k => g.countOf(p, k)).map(k => `<span title="${esc(t('s_' + k))}">${icon(k)}${g.countOf(p, k)}</span>`).join('')}</div>` : ''}
       <div class="tt-s" style="margin-top:8px">${t('info_worlds')}</div>
       ${ws.slice(0, 8).map(([w, n]) => `<div class="tt-r"><span>${esc(UG.wname(g.sys.worlds[w]))}</span><b>${UG.fmtPct(n / g.sys.worlds[w].size, 0)}</b></div>`).join('')}`);
   };
@@ -136,6 +145,7 @@
     if (!h || !h.alive || g.phase !== 'play') return { k: 'none' };
     const o = g.owner[tt];
     if (o === g.human) return { k: 'own' };
+    if (o && g.allied(g.human, o)) return { k: 'ally' };
     const n = h.troops * app.pct, w = g.sys.worldOf[tt];
     if (app.contactsW && app.contactsW.get(o * 64 + w)) return { k: o ? 'attack' : 'expand', n };
     if (app.rim) return { k: 'ship', n };
@@ -145,7 +155,7 @@
   // ---------- tooltip ----------
   UI.tip = function (tt, x, y) {
     const g = app.game;
-    if (tt < 0 || !g || app.mode !== 'game' || !$('modal').classList.contains('hidden') || !$('ring').classList.contains('hidden')) { show('tip', false); return; }
+    if (tt < 0 || !g || app.mode !== 'game' || app.tool || app.slotHover || !$('modal').classList.contains('hidden') || !$('ring').classList.contains('hidden')) { show('tip', false); return; }
     const S = g.sys, w = S.worlds[S.worldOf[tt]], o = g.owner[tt], terr = t('t_' + UG.TERRAIN_KEYS[S.terrain[tt]]), wn = esc(UG.wname(w));
     let html = '';
     if (!o || (g.phase === 'spawn' && o === g.human)) {
@@ -157,11 +167,13 @@
     } else {
       const p = g.players[o], me = o === g.human;
       const atWar = g.attacks.some(a => !a.dead && ((a.from === o && a.to === g.human) || (a.from === g.human && a.to === o)));
-      const tag = me ? `<span class="tag">${t('tag_you')}</span>` : atWar ? `<span class="tag war">${t('tag_war')}</span>` : p.kind === 'empire' ? `<span class="tag neutral">${t('tag_neutral')}</span>` : '';
+      const tag = me ? `<span class="tag">${t('tag_you')}</span>` : g.allied(g.human, o) ? `<span class="tag ally">${t('tag_ally')}</span>` : atWar ? `<span class="tag war">${t('tag_war')}</span>` : p.kind === 'empire' ? `<span class="tag neutral">${t('tag_neutral')}</span>` : '';
       html = `<div class="tt-h"><i class="dot" style="background:${p.color}"></i><b>${esc(p.name)}</b>${tag}</div>
         <div class="tt-s">${t('k_' + p.kind)} · ${terr} · ${wn}</div>
         <div class="tt-r"><span>${t('tt_troops')}</span><b>${fmt(p.troops)}</b></div>
         <div class="tt-r"><span>${t('tt_land')}</span><b>${pct(g.share(p))}</b></div>`;
+      const st = g.structs.find(q => !q.dead && q.owner === o && Math.hypot(q.x - app.ren.hoverX, q.y - app.ren.hoverY) < 4);
+      if (st) html += `<div class="tt-b">${icon(st.key)}<b>${t('s_' + st.key)}</b><span>${st.busy ? t('building') : UG.STRUCT[st.key].levels ? t('of_level', { n: st.level }) : ''}</span></div>`;
       if (g.phase === 'spawn') html += `<div class="tt-a red">${t('taken')}</div>`;
     }
     if (g.phase === 'play') {
@@ -170,6 +182,7 @@
       else if (a.k === 'expand') html += `<div class="tt-a green">${icon('globe')} ${t('click_expand', { n: fmt(a.n) })}</div>`;
       else if (a.k === 'ship') html += `<div class="tt-a gold">${icon('ship')} ${t('click_ship', { n: fmt(a.n) })}</div>`;
       else if (a.k === 'own') html += `<div class="tt-a dim">${icon('info')} ${t('own_land')}</div>`;
+      else if (a.k === 'ally') html += `<div class="tt-a green">${icon('ally')} ${t('your_ally')}</div>`;
       else if (a.k === 'norim') html += `<div class="tt-a dim">${t('need_rim')}</div>`;
       if (a.k !== 'none') html += `<div class="tt-f">${t('right_more')}</div>`;
     }
@@ -184,15 +197,17 @@
   // ---------- right-click ring ----------
   UI.ring = function (tt, x, y) {
     const g = app.game, o = g.owner[tt], a = UI.actionFor(tt), p = o ? g.players[o] : null;
+    const friend = p && g.allied(g.human, o), play = g.phase === 'play', me = g.players[g.human], at = d => [Math.round(Math.cos(d * Math.PI / 180) * 66), Math.round(Math.sin(d * Math.PI / 180) * 62)];
     const items = [
-      { k: 'attack', x: 0, y: -62, on: a.k === 'attack' || a.k === 'expand' },
-      { k: 'ship', x: 62, y: -14, on: !!app.rim && o !== g.human && g.phase === 'play' },
-      { k: 'ally', x: 40, y: 52, on: false },
-      { k: 'focus', x: -40, y: 52, on: true },
-      { k: 'info', x: -62, y: -14, on: !!p }
+      { k: 'attack', d: -90, on: a.k === 'attack' || a.k === 'expand' },
+      { k: 'ship', d: -30, on: !!app.rim && o !== g.human && play && !friend },
+      { k: 'fleet', d: 30, on: play && g.fleetOf(g.human).length > 0, ic: 'starship' },
+      { k: 'ally', d: 90, on: play && me && me.alive && !!p && p.kind === 'empire', name: friend ? 'break' : 'ally' },
+      { k: 'focus', d: 150, on: true },
+      { k: 'info', d: 210, on: !!p }
     ];
     $('ring').innerHTML = `<div class="ring-bg"></div><div class="ring-title"><span>${esc(p ? p.name : t('unclaimed'))}</span></div>` +
-      items.map(it => `<button class="rb ${it.on ? '' : 'off'}" style="left:${it.x}px;top:${it.y}px" data-act="${it.on ? 'ring-' + it.k : 'noop'}" ${it.k === 'ally' ? `title="${esc(t('locked'))}"` : ''}>${icon(it.k)}<small>${t('r_' + it.k)}</small></button>`).join('') +
+      items.map(it => `<button class="rb ${it.on ? '' : 'off'}" style="left:${at(it.d)[0]}px;top:${at(it.d)[1]}px" data-act="${it.on ? 'ring-' + it.k : 'noop'}">${icon(it.ic || it.k)}<small>${t('r_' + (it.name || it.k))}</small></button>`).join('') +
       `<button class="rb close" data-act="ring-close">&#10005;</button>`;
     const el = $('ring');
     el.style.left = UG.clamp(x, 120, window.innerWidth - 120) + 'px';
@@ -213,18 +228,105 @@
     setTimeout(() => el.classList.add('fade'), 6000);
     setTimeout(() => el.remove(), 7000);
   };
+  // Some messages would flood the screen, so each kind waits this many ms before it may show again.
+  const GAP = { lostTrader: 20000, nukeSeen: 15000, ally: 9000, shipBack: 6000, lost: 900, captured: 900, capture: 900, shotDrop: 5000, nukeIn: 2500, fell: 1500 };
+  const lastAt = {};
   UI.event = function (e) {
-    const g = app.game;
-    switch (e.k) {
-      case 'conquered': UI.toast(t('e_conquered', { x: e.x, c: fmt(e.c) }), 'good'); break;
-      case 'attacked': UI.toast(t('e_attacked', { x: e.x, n: fmt(e.n) }), 'bad'); break;
-      case 'shipIncoming': UI.toast(t('e_shipIncoming', { x: e.x }), 'bad'); break;
-      case 'shipLanded': UI.toast(t('e_shipLanded', { x: e.x }), 'bad'); break;
-      case 'myShipLanded': UI.toast(t('e_myShipLanded'), 'good'); break;
-      case 'fell': UI.toast(t('e_fell', { x: e.x, y: e.y }), 'info'); break;
-      case 'dead': UI.over('dead', g.players[g.human].killedBy); break;
-      case 'win': UI.over(e.id === g.human ? 'win' : 'lost', e.id); break;
+    const g = app.game, me = g.human, name = id => (g.players[id] ? g.players[id].name : '');
+    const mine = e.a === me || e.b === me, now = performance.now();
+    if (GAP[e.k] && !mine) {
+      if (now - (lastAt[e.k] || -1e9) < GAP[e.k]) return;
+      lastAt[e.k] = now;
     }
+    const sn = e.s ? t('s_' + e.s) : '';
+    const say = (k, kind, v) => UI.toast(t('e_' + k, Object.assign({ x: e.x, y: e.y, s: sn }, v)), kind);
+    switch (e.k) {
+      case 'conquered': say('conquered', 'good', { c: fmt(e.c) }); break;
+      case 'attacked': say('attacked', 'bad', { n: fmt(e.n) }); break;
+      case 'shipIncoming': case 'shipLanded': case 'captured': case 'lost': case 'lostShip': case 'lostDrop': case 'lostTrader': case 'nukeLost': case 'nukeHit': say(e.k, 'bad'); break;
+      case 'myShipLanded': case 'capture': case 'sank': case 'shotDrop': case 'nukeStopped': case 'nukeDone': say(e.k, 'good'); break;
+      case 'fell': case 'shipBack': case 'nukeSeen': case 'allyEnd': say(e.k, 'info'); break;
+      case 'built': if (e.n > 1) say('builtUp', 'good', { n: e.n }); else say('built', 'good'); break;
+      case 'ally': if (mine) say('allyMe', 'good', { x: name(e.a === me ? e.b : e.a) }); else say('ally2', 'info', { x: name(e.a), y: name(e.b) }); break;
+      case 'betray': if (e.a === me) say('betrayMe', 'bad', { x: name(e.b) }); else if (e.b === me) say('betrayed', 'bad', { x: name(e.a) }); break;
+      case 'nukeIn': UI.alert(icon(e.n) + ' ' + esc(t('e_nukeIn', { x: e.x }))); break;
+      case 'dead': UI.over('dead', g.players[me].killedBy); break;
+      case 'win': UI.over(e.id === me ? 'win' : 'lost', e.id); break;
+    }
+  };
+  let alertTimer = 0;
+  UI.alert = function (html) {
+    $('alert').innerHTML = html;
+    show('alert', true);
+    clearTimeout(alertTimer);
+    alertTimer = setTimeout(() => show('alert', false), 4500);
+  };
+
+  // ---------- the bar's buttons ----------
+  // What still stands between the human and buying this: an error key, or null.
+  UI.blocked = function (k) {
+    const g = app.game, h = g.players[g.human];
+    if (k === 'station' && !app.rim) return 'rim';
+    if (UG.UNIT[k]) { if (!g.stationsOf(h).length) return 'need_station'; if (g.fleetOf(h.id).length >= g.fleetCap(h)) return 'fleet_full'; }
+    if (UG.NUKE[k]) { if (!h.own.some(s => s.key === 'silo' && s.level)) return 'need_silo'; if (!g.silosReady(h)) return 'reloading'; }
+    return h.credits < g.priceOf(h, k) ? 'poor' : null;
+  };
+  UI.slot = function (k) {
+    const g = app.game, h = g.players[g.human], i = UI.KEYS.indexOf(k), n = UG.NUKE[k] ? 0 : g.countOf(h, k), why = UI.blocked(k), ready = UG.NUKE[k] ? g.silosReady(h) : 0;
+    const cls = why === 'poor' ? 'poor' : why ? 'lock' : 'can', on = app.tool && app.tool.key === k ? ' on' : '';
+    return `<div class="slot ${cls}${on}" data-slot="${k}" data-act="tool" data-v="${k}"><small>${(i + 1) % 10}</small>${n ? `<em>×${n}</em>` : ''}${ready ? `<u>●${ready}</u>` : ''}${icon(k)}<b>${fmt(g.priceOf(h, k)).replace(/[.,]0+(?=\D|$)/, '').replace(/([.,]\d)0(?=\D)/, '$1')}</b></div>`;
+  };
+  UI.slotTip = function () {
+    const k = app.slotHover, g = app.game, el = k && document.querySelector(`[data-slot="${k}"]`), h = g && g.players[g.human];
+    if (!el || !h || app.mode !== 'game') return;
+    const row = (a, b, c) => `<div class="tt-r"><span>${a}</span><b class="${c || ''}">${b}</b></div>`;
+    let html;
+    if (k === 'arsenal') html = `<div class="tt-h"><b>${t('arsenal')}</b></div><div class="tt-s">${t('locked')}</div>`;
+    else {
+      const price = g.priceOf(h, k), why = UI.blocked(k), d = UG.NUKE[k];
+      html = `<div class="tt-h"><b>${t('s_' + k)}</b><span class="tag neutral">${(UI.KEYS.indexOf(k) + 1) % 10}</span></div>` + row(t('cost'), fmt(price) + ' ' + t('credits_l'), 'gold');
+      if (d) html += row(t('blast'), t('tiles_n', { a: d.outer, b: d.inner })) + (g.silosReady(h) ? row(t('s_silo'), t('ready_n', { n: g.silosReady(h) }), 'green') : '');
+      else html += row(t('owned'), UG.UNIT[k] ? `${g.countOf(h, k)} (${g.fleetOf(h.id).length}/${g.fleetCap(h)})` : g.countOf(h, k));
+      if (UG.STRUCT[k]) html += row(t('each'), t('x_' + k), 'blue');
+      if (why === 'poor' && h.income > 0) html += row(t('afford_in'), UG.fmtTime(Math.ceil((price - h.credits) / h.income)), 'red');
+      html += `<div class="tt-d">${t('d_' + k)}</div>`;
+      if (why === 'poor') html += `<div class="tt-a red">${t('need_more', { n: fmt(price - h.credits) })}</div>`;
+      else if (why) html += `<div class="tt-a red">${t('w_' + why)}</div>`;
+      else html += `<div class="tt-a blue">${t(UG.STRUCT[k] ? 'b_build' : UG.UNIT[k] ? 'b_ship' : 'b_aim')}</div>`;
+    }
+    set('tip', html);
+    show('tip', true);
+    const r = el.getBoundingClientRect(), box = $('tip');
+    box.style.left = UG.clamp(r.left + r.width / 2 - box.offsetWidth / 2, 8, window.innerWidth - box.offsetWidth - 8) + 'px';
+    box.style.top = Math.max(8, r.top - box.offsetHeight - 14) + 'px';
+  };
+
+  // What the tool in hand expects next, shown above the bar.
+  UI.toolBanner = function () {
+    const o = app.tool, n = app.ren.selected.size;
+    let text = '', cls = '';
+    if (o && o.type === 'build') { const pl = o.plan; text = pl && pl.why ? t('w_' + pl.why) : pl && pl.up ? t('b_up', { n: pl.up.level + 1 }) : t('b_build'); cls = pl && pl.why ? 'red' : 'green'; }
+    else if (o && o.type === 'ship') { text = t('b_ship'); cls = 'blue'; }
+    else if (o) { text = t(o.lock >= 0 ? 'b_fire' : 'b_aim'); cls = o.lock >= 0 ? 'red' : 'gold'; }
+    else if (n) { text = t('b_sel', { n }); cls = 'blue'; }
+    show('toolbar', !!text);
+    if (text) set('toolbar', `${o ? icon(o.key) : icon('starship')}<b class="${cls}">${esc(text)}</b><small>${t('b_cancel')}</small>`);
+  };
+
+  // ---------- ships and offers ----------
+  UI.fleetPanel = function () {
+    const g = app.game, list = g.fleetOf(g.human), sel = app.ren.selected;
+    for (const id of sel) if (!list.some(s => s.id === id)) sel.delete(id);
+    show('fleet', list.length > 0);
+    if (!list.length) return;
+    set('fleet', `<div class="ah"><span title="${esc(t('fleet_tip'))}">${icon('starship')} ${t('fleet_t')} ${list.length}/${g.fleetCap(g.players[g.human])}</span><button data-act="ships-all">${sel.size === list.length ? t('none') : t('all')}</button></div>` +
+      list.map(s => `<div class="frow ${sel.has(s.id) ? 'on' : ''}" data-act="ship-pick" data-id="${s.id}" title="${esc(t('s_' + s.key) + (s.rank ? ' · ' + t('rank_n', { n: s.rank }) : ''))}">${icon(s.key)}<span class="stars">${'★'.repeat(s.rank)}</span>
+        <i class="hull"><i style="width:${Math.round(s.hull / s.max * 100)}%;background:${s.hull > s.max * 0.5 ? '#5ee08a' : s.hull > s.max * 0.25 ? '#ffb02e' : '#ff5d5d'}"></i></i><small class="${s.state === 'fight' ? 'red' : ''}">${t('st_' + s.state)}</small></div>`).join(''));
+  };
+  UI.offerPanel = function () {
+    const g = app.game, o = g.offer;
+    show('offer', !!o);
+    if (o) set('offer', `<div>${icon('ally')} <b>${esc(t('offer_t', { x: g.players[o.from].name }))}</b></div><div class="obtns"><button class="yes" data-act="offer-yes">${t('accept')}</button><button data-act="offer-no">${t('decline')} (${Math.max(0, Math.ceil((o.until - g.tick) / 10))})</button></div>`);
   };
   UI.banner = function (html) {
     if (!html) { show('banner', false); return; }

@@ -1,5 +1,6 @@
 'use strict';
 // The match: factions, troops, attacks, dropships and the bots. Display units throughout.
+// build.js and fleet.js add structures, trade, alliances, warships and missiles.
 (function (UG) {
   const TICK = UG.TICKS_PER_SEC = 10;
   UG.WIN_SHARE = 0.8;
@@ -84,6 +85,9 @@
       this.events = [];
       this.dirty = [];
       this.rng = new UG.RNG(opt.seed || 1);
+      this.hitBy = 0;          // who set off the blast that is clearing land right now
+      this.initBuild();
+      this.initFleet();
       this.spawnAI();
     }
 
@@ -97,13 +101,14 @@
         next: 0, killedBy: 0, diedAt: 0, hitHuman: -99999
       };
       for (let w = 0; w < W; w++) p.bb.set([32767, 32767, -1, -1], w * 4);
+      this.initPlayerBuild(p);
       this.players.push(p);
       return p;
     }
 
     cap(p) {
       const c = 10000 + 200 * Math.pow(p.tiles, 0.6);
-      return p.kind === 'raider' ? c * 0.5 : c;
+      return p.kind === 'raider' ? c * 0.5 : c + p.cols * UG.COLONY_CAP;
     }
     growth(p) {
       let r = (10 + Math.pow(Math.max(0, p.troops) * 10, 0.73) / 4) * (1 - p.troops / this.cap(p));
@@ -130,10 +135,13 @@
         if (lx > b[o + 2]) b[o + 2] = lx;
         if (ly > b[o + 3]) b[o + 3] = ly;
       }
+      if (id) this.fallout[t] = 0;
       this.dirty.push(t);
+      const st = this.structAt.get(t);
+      if (st) this.structLost(st, id);
       if (old && this.phase !== 'spawn') {
         const q = this.players[old];
-        if (q.tiles === 0 && q.alive) this.eliminate(q, id);
+        if (q.tiles === 0 && q.alive) this.eliminate(q, id || this.hitBy);
       }
     }
 
@@ -141,6 +149,7 @@
       q.alive = false; q.diedAt = this.tick; q.killedBy = by; q.troops = 0;
       for (const a of this.attacks) if (a.from === q.id) a.dead = true;
       for (const s of this.ships) if (s.from === q.id) s.dead = true;
+      for (const s of this.fleet) if (s.owner === q.id) s.dead = true;
       const p = by ? this.players[by] : null;
       const loot = Math.floor(q.credits);
       if (p) p.credits += loot;
@@ -303,7 +312,7 @@
       troops = Math.min(troops, p.troops);
       if (troops < 1) return null;
       const q = to ? this.players[to] : null;
-      if (q && !q.alive) return null;
+      if (q && (!q.alive || this.allied(from, to))) return null;
       p.troops -= troops;
       const back = to ? this.attackOf(to, from) : null;
       if (back) {
@@ -327,6 +336,12 @@
       this.players[a.from].troops += a.troops;
       a.troops = 0; a.dead = true;
     }
+    // Is tile t within reach of one of q's defense posts?
+    guarded(q, t) {
+      const w = this.sys.worldOf[t], wd = this.sys.worlds[w], loc = t - wd.base, lx = loc % wd.D, x = wd.cx - wd.r + lx, y = wd.cy - wd.r + (loc - lx) / wd.D;
+      for (const s of q.posts) if (s.w === w && (s.x - x) ** 2 + (s.y - y) ** 2 <= UG.DEFENSE_RANGE * UG.DEFENSE_RANGE) return true;
+      return false;
+    }
     stepAttack(a) {
       const P = this.players, att = P[a.from];
       if (!att.alive) { a.dead = true; return; }
@@ -344,16 +359,19 @@
         for (let k = 0; k < 4; k++) { const nb = nbr[t * 4 + k]; if (nb >= 0 && own[nb] === a.from) { adj = true; break; } }
         if (!adj) continue;
         const tr = ter[t];
-        let cost = TN_COST[tr], loss = 0;
+        let cost = TN_COST[tr], loss = 0, slow = TER_SPEED[tr];
         if (def) {
           loss = def.troops / Math.max(1, def.tiles);
           cost = (3 + loss * 1.35) * TER_MULT[tr];
+          if (def.posts.length && this.guarded(def, t)) { cost *= 5; slow *= 3; }
+          if (this.tick < def.traitor) cost *= 0.6;
         }
+        if (this.fallout[t]) { cost *= 3; slow *= 2; }
         if (a.troops < cost) { a.heap.size = 0; break; }
         a.troops -= cost;
         if (def) def.troops = Math.max(0, def.troops - loss);
         this.setOwner(t, a.from);
-        pts -= TER_SPEED[tr];
+        pts -= slow;
         for (let k = 0; k < 4; k++) {
           const nb = nbr[t * 4 + k];
           if (nb >= 0 && own[nb] === a.to) a.heap.push(nb, this.prio(a, nb));
@@ -408,12 +426,12 @@
       const p = this.players[s.from];
       if (!p.alive) return;
       const o = this.owner[s.dest];
-      if (o === s.from) { p.troops += s.troops; return; }
+      if (o === s.from || (o && this.allied(s.from, o))) { p.troops += s.troops; return; }
       const q = o ? this.players[o] : null, tr = this.sys.terrain[s.dest];
       let troops = s.troops;
       if (q) {
         const d = q.troops / Math.max(1, q.tiles);
-        troops -= (3 + d * 1.35) * TER_MULT[tr];
+        troops -= (3 + d * 1.35) * TER_MULT[tr] * (this.guarded(q, s.dest) ? 5 : 1);
         q.troops = Math.max(0, q.troops - d);
       } else troops -= TN_COST[tr];
       if (troops <= 0) return;
@@ -453,12 +471,13 @@
       const cap = this.cap(p), d = this.diff;
       if (p.troops < cap * 0.25) return;
       const { m, rim } = this.contacts(p.id);
+      this.aiDiplomacy(p, m);
       if (m.get(0) && !this.attackOf(p.id, 0)) { this.launchAttack(p.id, 0, p.troops * 0.45); return; }
       if (p.troops < cap * 0.5) return;
       const pct = 0.3 + 0.15 * d.aggro;
       let best = 0, bs = 0;
       for (const [o, c] of m) {
-        if (!o || this.attackOf(p.id, o)) continue;
+        if (!o || this.attackOf(p.id, o) || this.allied(p.id, o)) continue;
         const q = this.players[o];
         if (q.kind === 'human' && (this.protectedNow() || this.tick - p.hitHuman < d.cool)) continue;
         if (p.troops * pct < q.troops * (q.kind === 'raider' ? 0.4 : 0.8)) continue;
@@ -479,7 +498,7 @@
       let best = -1, bs = 0;
       for (let k = 0; k < 40; k++) {
         const w = S.worlds[this.rng.int(this.W)], t = this.randomTile(w), o = this.owner[t];
-        if (o === p.id) continue;
+        if (o === p.id || (o && this.allied(p.id, o))) continue;
         const q = o ? this.players[o] : null;
         if (q && q.kind === 'human' && (this.protectedNow() || this.tick - p.hitHuman < this.diff.cool)) continue;
         let s = 1 / (1 + Math.hypot(w.cx - home.cx, w.cy - home.cy) / 800);
@@ -505,13 +524,20 @@
         p.troops = Math.max(0, p.troops + this.growth(p) / TICK);
         p.credits += 1000 / TICK;
       }
+      this.stepBuild();
+      this.stepFleet();
+      this.stepMissiles();
       for (const a of this.attacks) if (!a.dead) this.stepAttack(a);
       this.stepShips();
       for (let i = 1; i < this.players.length; i++) {
         const p = this.players[i];
         if (!p.alive || p.kind === 'human' || this.tick < p.next) continue;
         p.next = this.tick + (p.kind === 'empire' ? 14 + this.rng.int(14) : 22 + this.rng.int(30));
-        if (p.kind === 'empire') this.thinkEmpire(p); else this.thinkRaider(p);
+        if (p.kind === 'raider') { this.thinkRaider(p); continue; }
+        this.thinkEmpire(p);
+        if (this.tick >= p.nextBuild) { p.nextBuild = this.tick + Math.round((24 + this.rng.int(26)) / this.diff.aggro); this.aiBuild(p); }
+        this.aiFleet(p);
+        this.aiNuke(p);
       }
       this.attacks = this.attacks.filter(a => !a.dead);
       if (this.tick % 20 === 0) this.ships = this.ships.filter(s => !s.dead);

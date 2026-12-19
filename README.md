@@ -1,10 +1,10 @@
 # Solar Siege
 
-A pixel-art strategy game about conquering the solar system, playable in the browser. Place your base on any of 28 real worlds, grow your army, push your borders across the planet and send dropships to the others. The first to hold 80% of the worlds wins.
+A pixel-art strategy game about conquering the solar system, playable in the browser. Place your base on any of 28 real worlds, grow your army, build an economy, and take the rest with dropships, warships and missiles. The first to hold 80% of the worlds wins.
 
 The game is playable in English and Turkish. You play solo against bots.
 
-> Work in progress. Current version: **0.2.1** (step 1 of the new game, with new art)
+> Work in progress. Current version: **0.3.0** (step 2: structures, ships and missiles)
 
 ## How to play
 
@@ -14,16 +14,22 @@ Nothing to install. Download the files and double-click `index.html`.
 2. Your troops grow on their own, but more slowly as they near the cap. Use them.
 3. Pick an attack percentage at the bottom, then click a neighbour, or unclaimed land to expand.
 4. Hold land on a planet's edge and click another world to send a dropship there.
+5. Build: a factory links colonies and space stations with lanes, and its convoys pay credits at every stop. Stations also send trade ships and build warships.
+6. Guard your borders with defense posts, stop missiles with missile defense, and launch your own from a silo.
+7. Make alliances with empires, or break them. Building on an existing structure raises its level.
 
 | Input | Action |
 |---|---|
 | Left click | Attack, expand or send a dropship |
-| Right click | Attack, dropship, focus and info |
+| Right click on land | Attack, dropship, fleet, alliance, focus and info |
+| Right click on open space | Send your ships there |
+| 1 to 0 | Structures, ships and bombs (Shift keeps building) |
+| F | Select all ships |
 | Drag / wheel | Move the map / zoom |
 | W A S D, arrows | Move the map |
 | Space | Pause |
 | H | Back to your base |
-| Esc | Menu |
+| Esc | Cancel, or menu |
 
 ## Roadmap
 
@@ -31,9 +37,9 @@ Nothing to install. Download the files and double-click `index.html`.
 - [x] 0.1.2: seven powers, resources and trade (set aside: too complicated)
 - [x] 0.2.0: the solar system, bases, expansion, dropships, bots and the 80% goal
 - [x] 0.2.1: planets made from real maps, new icons, ships and menus
-- [ ] Structures, ships and missiles
+- [x] 0.3.0: structures, convoys, trade ships, warships, missiles and alliances
 - [ ] The Arsenal: shields, black holes, a Dyson sphere, a planet destroyer and more, bought with credits during a match
-- [ ] Alliances
+- [ ] Disasters: meteor showers and solar flares
 - [ ] A second map: a nearby star system
 
 ## Under the hood
@@ -44,7 +50,10 @@ Plain JavaScript, HTML and CSS. No libraries and no build step.
 |---|---|
 | `js/worlds.js` | The worlds and their tile grids |
 | `js/game.js` | Troops, attacks, dropships and the bots |
+| `js/build.js` | Structures, convoys, trade and alliances |
+| `js/fleet.js` | Warships and missiles |
 | `js/render.js` | Drawing space, planets and territories |
+| `js/draw.js` | Drawing buildings, ships, missiles and explosions |
 | `js/ui.js`, `js/main.js` | Screens, panels and input |
 | `js/lang.js` | English and Turkish text |
 | `js/icons.js` | Icons as SVG paths |

@@ -69,7 +69,12 @@
       this.game = null;
       this.belt = makeBelt();
       this.hover = -1;
+      this.hoverX = this.hoverY = 0;
       this.marker = -1;
+      this.selected = new Set();
+      this.tool = null;
+      this.ping = null;
+      this.alpha = 1;
       this.labels = true;
       this.resize();
     }
@@ -122,7 +127,13 @@
     }
     colorOf(t) {
       const g = this.game, S = g.sys, o = g.owner[t];
-      if (!o) return 0;
+      if (!o) {
+        // irradiated ground glows in patches
+        if (!g.fallout[t]) return 0;
+        let k = Math.imul(t ^ (t >>> 7), 0x9E3779B1);
+        k = Math.imul(k ^ (k >>> 15), 0x85EBCA6B) >>> 27;
+        return k < 9 ? packA(16, 30, 18, 165) : k < 20 ? packA(38, 84, 30, 150) : k < 29 ? packA(74, 168, 44, 150) : packA(176, 255, 96, 215);
+      }
       const p = g.players[o];
       if (!p.edge) this.prepPlayer(p);
       for (let k = 0; k < 4; k++) {
@@ -157,6 +168,13 @@
       x.drawImage(wc.land, 0, 0, n, n);
       wc.dirty = false;
     }
+
+    // The match moves ten times a second; pictures glide between the last two positions.
+    keep() {
+      const g = this.game;
+      for (const l of [g.ships, g.traders, g.fleet, g.missiles, g.convoys]) for (const s of l) { s.ox = s.x; s.oy = s.y; }
+    }
+    at(s) { const a = this.alpha; return s.ox == null ? [s.x, s.y] : [s.ox + (s.x - s.ox) * a, s.oy + (s.y - s.oy) * a]; }
 
     // ---------- camera ----------
     toScreen(x, y) { const c = this.cam; return [this.cv.width / 2 + (x - c.x) * c.z, this.cv.height / 2 + (y - c.y) * c.z]; }
@@ -247,8 +265,11 @@
           }
         }
       }
-      this.drawShips(ox, oy, z, now);
+      this.drawGround(ox, oy, z, W, H);
       if (this.labels) { this.drawLabels(ox, oy, z, W, H); this.drawWorldNames(ox, oy, z, W, H); }
+      this.drawShips(ox, oy, z, now);
+      this.drawSky(ox, oy, z, W, H, now);
+      this.drawTool(ox, oy, z, now);
       if (this.hover >= 0 && z >= 3) {
         const [x, y] = UG.tileXY(S, this.hover);
         ctx.strokeStyle = 'rgba(255,255,255,0.8)';
@@ -286,7 +307,7 @@
       const ctx = this.ctx, g = this.game;
       for (const s of g.ships) {
         if (s.dead) continue;
-        const p = g.players[s.from], x = ox + s.x * z, y = oy + s.y * z, tx = ox + s.tx * z, ty = oy + s.ty * z, mine = s.from === g.human;
+        const p = g.players[s.from], [ax, ay] = this.at(s), x = ox + ax * z, y = oy + ay * z, tx = ox + s.tx * z, ty = oy + s.ty * z, mine = s.from === g.human;
         ctx.strokeStyle = UG.rgbStr(p.rgb, mine ? 0.75 : 0.35);
         ctx.lineWidth = mine ? 2 : 1;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
