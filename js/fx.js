@@ -7,6 +7,17 @@
   const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const MAXP = 1400;
 
+  // A soft ball of smoke in one colour, for particles that have grown large.
+  const PUFF = {};
+  function puff(c) {
+    if (PUFF[c]) return PUFF[c];
+    const im = document.createElement('canvas'), x = im.getContext('2d'); im.width = im.height = 48;
+    const blob = (px, py, r, a) => { const g = x.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(0.55, `rgba(0,0,0,${a * 0.6})`); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 48, 48); };
+    blob(24, 25, 19, 0.75); blob(16, 19, 12, 0.6); blob(32, 18, 13, 0.6); blob(30, 31, 12, 0.5); blob(17, 31, 11, 0.5);
+    x.globalCompositeOperation = 'source-in'; x.fillStyle = c; x.fillRect(0, 0, 48, 48);
+    return (PUFF[c] = im);
+  }
+
   Object.assign(UG.Renderer.prototype, {
     initFx() {
       this.parts = [];
@@ -67,7 +78,7 @@
       }
     },
     beginFrame(now) {
-      const dt = this.last ? Math.min(60, now - this.last) : 16;
+      const dt = this.last ? Math.max(0, Math.min(60, now - this.last)) : 16;
       this.last = now; this.dt = dt;
       for (const p of this.parts) {
         p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.s += p.grow * dt;
@@ -87,6 +98,9 @@
           const f = p.t / p.life;
           ctx.globalAlpha = p.a * (f < 0.12 ? f / 0.12 : 1 - (f - 0.12) / 0.88);
           ctx.fillStyle = p.c;
+          // big sparks are soft balls of light, small ones stay pixels
+          if (glow && s > 5) { const r = s * 0.9; ctx.drawImage(puff(p.c), x - r, y - r, r * 2, r * 2); continue; }
+          if (!glow && s > 5) { const r = s * 0.95; ctx.drawImage(puff(p.c), x - r, y - r, r * 2, r * 2); continue; }
           ctx.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), Math.ceil(s), Math.ceil(s));
         }
       }
@@ -153,17 +167,23 @@
       if (!s.trAt || now - s.trAt > 45) { s.trAt = now; tr.push([x, y]); if (tr.length > (len || 12)) tr.shift(); }
       if (tr.length < 2 || z < 0.4) return;
       const ox = this.ox, oy = this.oy;
-      ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.strokeStyle = color;
-      for (let i = 1; i < tr.length; i++) {
-        const f = i / tr.length, [ax, ay] = tr[i - 1], [bx, by] = i === tr.length - 1 ? [x, y] : tr[i];
-        ctx.globalAlpha = f * f * 0.5; ctx.lineWidth = Math.max(1, w * f);
-        ctx.beginPath(); ctx.moveTo(ox + ax * z, oy + ay * z); ctx.lineTo(ox + bx * z, oy + by * z); ctx.stroke();
-      }
-      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.lineCap = 'butt'; ctx.lineWidth = 1;
+      // one smooth ribbon that narrows and fades towards its end: a wide glow with a hot thread inside
+      const p = tr.map(([a, b]) => [ox + a * z, oy + b * z]), n = p.length; p[n - 1] = [ox + x * z, oy + y * z];
+      if (Math.hypot(p[n - 1][0] - p[0][0], p[n - 1][1] - p[0][1]) < 2) return;
+      const gr = (a, m) => { const g = ctx.createLinearGradient(...p[0], ...p[n - 1]); g.addColorStop(0, color + '00'); g.addColorStop(0.6, color + m); g.addColorStop(1, color + a); return g; };
+      const ribbon = q => {
+        const l = [], r = [];
+        p.forEach(([a, b], i) => { const [c, d] = p[Math.max(0, i - 1)], [e, f] = p[Math.min(n - 1, i + 1)], L = Math.hypot(e - c, f - d) || 1, h = Math.max(0.4, w * q * (0.15 + 0.85 * i / (n - 1)) * Math.min(1, 0.25 + (n - 1 - i) * 0.4)) / 2; l.push([a - (f - d) / L * h, b + (e - c) / L * h]); r.unshift([a + (f - d) / L * h, b - (e - c) / L * h]); });
+        ctx.beginPath(); l.concat(r).forEach(([a, b], i) => (i ? ctx.lineTo(a, b) : ctx.moveTo(a, b))); ctx.fill();
+      };
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = gr('40', '18'); ribbon(1.1); ctx.fillStyle = gr('70', '30'); ribbon(0.6); ctx.fillStyle = gr('b0', '50'); ribbon(0.26);
+      ctx.globalCompositeOperation = 'source-over';
     },
     wound(s, x, y) {
       if (s.hull > s.max * 0.5 || Math.random() > this.dt / 130) return;
-      this.emit(x + rand(-3, 3), y + rand(-3, 3), { vx: rand(-0.004, 0.004), vy: rand(-0.012, -0.004), life: 900, s: 1.6, grow: 0.003, c: Math.random() < 0.3 ? '#ff8a3a' : '#5a5660', a: 0.75 });
+      const hot = Math.random() < 0.35;
+      this.emit(x + rand(-2, 2), y + rand(-2, 2), { vx: rand(-0.004, 0.004), vy: rand(-0.012, -0.004), life: hot ? 500 : 900, s: hot ? 0.5 : 1.2, grow: hot ? 0 : 0.002, c: hot ? '#ffae4a' : '#5a5660', a: hot ? 1 : 0.6, glow: hot });
     },
 
     // ---------- missiles ----------
@@ -191,19 +211,19 @@
       if (m.key === 'atomic') {
         this.trail(m, ax, ay, 3.2 * Math.max(0.8, z * 0.6), '#a9dcff', z, now, 16);
         if (often(50)) this.emit(ax + back[0] * 5, ay + back[1] * 5, { vx: rand(-0.002, 0.002), vy: rand(-0.002, 0.002), life: 900, s: 0.8, grow: 0.0012, c: '#e6ecf7', a: 0.5 });
-        if (near) this.place(UG.shipSprite('atomic', '#ffffff', (now / 60 | 0) % 2), x, y, m.a, UG.clamp(z * 0.7, 1, 2.4));
+        if (near) this.flyer('atomic', 0, '', x, y, m.a, Math.max(UG.clamp(z * 0.62, 0.9, 2.1), Math.min(3.2, z * 0.25)), 'fire', now);
         return;
       }
       if (m.key === 'hydrogen') {
-        this.trail(m, ax, ay, 12 * Math.max(0.7, z * 0.6), '#ff5a1c', z, now, 26);
+        this.trail(m, ax, ay, 12 * UG.clamp(z * 0.6, 0.7, 2.6), '#ff5a1c', z, now, 26);
         if (often(26)) this.emit(ax + back[0] * 12 + rand(-2, 2), ay + back[1] * 12 + rand(-2, 2), { vx: back[0] * 0.008 + rand(-0.004, 0.004), vy: back[1] * 0.008 + rand(-0.004, 0.004), life: 2200, s: 2.4, grow: 0.0028, c: Math.random() < 0.4 ? '#4a4650' : '#77727e', a: 0.55 });
         if (often(34)) this.emit(ax + back[0] * 12, ay + back[1] * 12, { vx: back[0] * 0.03 + rand(-0.012, 0.012), vy: back[1] * 0.03 + rand(-0.012, 0.012), life: 520, s: 1.3, c: Math.random() < 0.5 ? '#ffd27a' : '#ff8a2a', glow: true });
         if (!near) return;
-        const k = UG.clamp(z * 0.95, 1.5, 3.6), nose = 13 * k, on = Math.sin(now / 90) > 0;
-        this.place(UG.shipSprite('hydrogen', '#ffffff', (now / 60 | 0) % 2), x, y, m.a, k);
+        const k = UG.clamp(z * 1.05, 1.6, 3.7), nose = this.flySpot(m.a, k, UG.ATLAS.at.fly.hydrogen.tip), on = Math.sin(now / 90) > 0;
+        this.flyer('hydrogen', 0, '', x, y, m.a, k, 'fire', now);
         // the warning light on its nose
         if (on) {
-          const lx = x + Math.cos(m.a) * nose, ly = y + Math.sin(m.a) * nose, R = 13 * k, gr = ctx.createRadialGradient(lx, ly, 0, lx, ly, R);
+          const lx = x + nose[0], ly = y + nose[1], R = 11 * k, gr = ctx.createRadialGradient(lx, ly, 0, lx, ly, R);
           gr.addColorStop(0, 'rgba(255,120,100,0.95)'); gr.addColorStop(0.3, 'rgba(255,50,40,0.45)'); gr.addColorStop(1, 'rgba(255,20,20,0)');
           ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gr; ctx.fillRect(lx - R, ly - R, R * 2, R * 2); ctx.globalCompositeOperation = 'source-over';
         }

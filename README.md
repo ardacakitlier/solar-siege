@@ -4,7 +4,7 @@ A pixel-art strategy game about conquering the solar system, playable in the bro
 
 The game is playable in English and Turkish. You play solo against bots.
 
-> Work in progress. Current version: **0.5.2** (black holes anywhere, three distinct missiles, war and alliance news, battle music, sounds picked by ear)
+> Work in progress. Current version: **0.6.0** (real buildings that grow with every level, a new fleet, new missiles and a new laser)
 
 ## How to play
 
@@ -47,7 +47,7 @@ Nothing to install. Download the files and double-click `index.html`.
 - [x] 0.4.0: ten late-game tools that open as you grow, meteor showers, solar flares, sound and music
 - [x] 0.5.0: free mode, real asteroids to mine, freer building, cards that explain every level, new explosions, trails and camera
 - [x] 0.5.1: black holes in open space, missiles that look and sound different, news strips for wars and alliances, battle music
-- [ ] Buildings drawn as real structures that grow with their level
+- [x] 0.6.0: buildings, ships and missiles drawn as real structures; every level changes how a building looks; lasers charge up and sweep
 - [ ] Ship battles with shells, wrecks and salvage
 - [ ] Orbiting planets, as an option
 - [ ] Star Base: a small base of your own in open space
@@ -66,19 +66,28 @@ Plain JavaScript, HTML and CSS. No libraries and no build step.
 | `js/fleet.js` | Warships and missiles |
 | `js/arsenal.js` | The tools that open later, and disasters |
 | `js/render.js` | Drawing space, planets and territories |
-| `js/draw.js`, `js/drawarms.js` | Drawing buildings, ships and weapons |
+| `js/draw.js`, `js/drawarms.js` | Drawing roads, fleets and weapons |
+| `js/drawbuild.js` | Buildings, ships and missiles, and the life in them: smoke, lamps, hatches, flames |
+| `js/laser.js` | Laser beams |
+| `js/atlas.js` | Where each picture lies in `img/` (made by `tools/make.js`) |
 | `js/fx.js` | Particles, explosions, trails and camera movement |
 | `js/sound.js` | Sounds and music |
 | `js/ui.js`, `js/main.js` | Screens, panels and input |
 | `js/lang.js` | English and Turkish text |
 | `js/icons.js` | Icons as SVG paths |
-| `img/` | Planets, the sun, rings and asteroids |
+| `img/` | Planets, the sun, asteroids, buildings, ships and missiles |
 | `tools/bake-art.js` | Turns flat planet maps into the pixel art in `img/` (not needed to play) |
+| `tools/make.js` | Renders the buildings, ships and missiles (not needed to play) |
+| `tools/scene.js` | The small 3D renderer behind it |
+| `tools/buildings.js`, `tools/sites.js`, `tools/ships.js` | The 3D models, written as code |
 
 The troop and territory rules follow the open-source browser game [OpenFront](https://github.com/openfrontio/OpenFrontIO). The code here is our own.
 
+To change how a building or ship looks, edit its model in `tools/` and run `node tools/make.js`, or only one picture file with `node tools/make.js factory`. It needs Node.js and nothing else.
+
 ## Credits
 
+- **Buildings, ships and missiles:** our own models, rendered by the code in `tools/`.
 - **Planet maps:** [Solar System Scope](https://www.solarsystemscope.com/textures/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources). They were projected onto discs, recoloured, shaded and reduced to pixel art. Where a world has no complete map, such as Titan, Triton, Titania, Miranda and Vesta, another world's map stands in for all or part of it.
 - **Icons:** [game-icons.net](https://game-icons.net) by Lorc, Delapouite, Skoll and sbed, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Their backgrounds were removed.
 - **Sounds:** [Kenney](https://kenney.nl) (Sci-Fi Sounds, Interface Sounds and Music Jingles), CC0.

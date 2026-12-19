@@ -15,6 +15,7 @@
     });
     const list = UG.BODIES.map(b => load(b.key, `img/worlds/${b.key}.png`));
     for (const k of ['sun0', 'sun1', 'sun2', 'sun3', 'sun4', 'sun5', 'ring-back', 'ring-front', 'rocks']) list.push(load(k, `img/${k}.png`));
+    for (const k of UG.ATLAS.img) list.push(load(k, `img/${k}.png`));
     if (document.fonts) list.push(document.fonts.load('800 20px Rubik').catch(() => null));
     return Promise.all(list).then(() => {
       // the rocks once more, dipped in gold
@@ -33,37 +34,6 @@
       out.push({ a: rng.next() * Math.PI * 2, r: 738 + (rng.next() + rng.next()) * 52, s: 2.5 + Math.pow(rng.next(), 3) * 10, k: rng.int(8), v: 0.6 + rng.next() * 0.8, w: (rng.next() - 0.5) * 0.0005 });
     }
     return out;
-  }
-
-  // The dropship, nose to the right. o outline, b hull, l light, d dark, w glass, g metal
-  const SHIP = [
-    '.oooo...........',
-    '.oggdoo.........',
-    '..odbbboo.......',
-    '.oodbllbboo.....',
-    'ogddbblllbbboo..',
-    'oggdbbbllwwwbboo',
-    'oggdbbbbbwwwbbbo',
-    'ogddbbbbbbbbbbo.',
-    '.ooddbbbbbboo...',
-    '..oddbbboo......',
-    '.oggdoo.........',
-    '.oooo...........'
-  ];
-  const shipCache = {};
-  function shipSprite(color, frame) {
-    const key = color + frame;
-    if (shipCache[key]) return shipCache[key];
-    const c = document.createElement('canvas'), x = c.getContext('2d'), c0 = UG.hexToRgb(color), F = 7;
-    c.width = SHIP[0].length + F; c.height = SHIP.length;
-    const tone = (k, w) => UG.rgbStr(c0.map(v => Math.round(Math.min(255, v * k + 255 * w))));
-    const col = { o: '#0b0c14', b: tone(0.85, 0), l: tone(0.75, 0.3), d: tone(0.5, 0), w: '#c9f4ff', g: '#8d95ad' };
-    SHIP.forEach((row, y) => { for (let i = 0; i < row.length; i++) if (col[row[i]]) { x.fillStyle = col[row[i]]; x.fillRect(i + F, y, 1, 1); } });
-    for (const [y, len] of [[1, 3], [5, 6], [6, 6], [10, 3]]) {
-      const n = len - (frame ? 1 : 0) * (y > 4 && y < 7 ? 2 : 1), at = F + (y === 1 || y === 10 ? 1 : 0);
-      for (let i = 1; i <= n; i++) { x.fillStyle = i < n * 0.4 ? '#fff6c2' : i < n * 0.75 ? '#ffb02e' : '#ff5a1f'; x.fillRect(at - i, y, 1, 1); }
-    }
-    return (shipCache[key] = c);
   }
 
   const GLOW = { earth: '110,190,255', venus: '255,225,160', titan: '255,185,90', uranus: '170,245,255', neptune: '90,150,255', mars: '255,140,90' };
@@ -339,14 +309,9 @@
         ctx.strokeStyle = UG.rgbStr(p.rgb, mine ? 0.75 : 0.35);
         ctx.lineWidth = mine ? 2 : 1;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
-        this.trail(s, ax, ay, 5 * Math.max(1, z * 0.7), '#ff9a4a', z, now, 16);
-        const im = shipSprite(p.color, (now / 110 | 0) % 2), k = UG.clamp(z * 0.9, mine ? 2 : 1.4, 3.2);
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(Math.atan2(ty - y, tx - x));
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(im, -(im.width / 2 + 3) * k, -im.height / 2 * k, im.width * k, im.height * k);
-        ctx.restore();
+        const k = Math.max(UG.clamp(z * 0.5, mine ? 1.2 : 0.8, 2), Math.min(3, z * 0.24));
+        this.trail(s, ax, ay, 8 * k, '#ff9a4a', z, now, 16);
+        this.flyer('drop', 0, p.color, x, y, this.turn(s, Math.atan2(ty - y, tx - x)), k, 'fire', now);
       }
       ctx.lineWidth = 1;
     }
