@@ -91,6 +91,7 @@
       this.initBuild();
       this.initFleet();
       this.initArsenal();
+      this.initOrbit(opt.orbit);
       this.spawnAI();
     }
 
@@ -525,6 +526,7 @@
     step() {
       if (this.phase !== 'play') return;
       this.tick++;
+      this.stepOrbit();
       for (let i = 1; i < this.players.length; i++) {
         const p = this.players[i];
         if (!p.alive) continue;

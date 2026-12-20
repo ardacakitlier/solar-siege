@@ -5,7 +5,7 @@
   const UI = UG.UI, t = UG.t;
   const app = UG.app = {
     game: null, ren: null, mode: 'menu', pct: 0.25, paused: false, modal: null,
-    opts: { difficulty: UG.store.get('solarsiege.diff') || 'standard', name: UG.store.get('solarsiege.name') || '', free: UG.store.get('solarsiege.free') === '1' },
+    opts: { difficulty: UG.store.get('solarsiege.diff') || 'standard', name: UG.store.get('solarsiege.name') || '', free: UG.store.get('solarsiege.free') === '1', orbit: UG.store.get('solarsiege.orbit') !== '0' },
     speed: 1, card: null, cardSure: false,
     deployAt: 0, contactsW: null, rim: 0, infoId: 0, boardOpen: false, ringTile: -1, mouse: null, wasProt: false, tool: null, slotHover: null
   };
@@ -44,7 +44,8 @@
     UG.store.set('solarsiege.name', app.opts.name);
     UG.store.set('solarsiege.diff', app.opts.difficulty);
     UG.store.set('solarsiege.free', app.opts.free ? '1' : '0');
-    app.game = new UG.Game({ system: sys, difficulty: app.opts.difficulty, free: app.opts.free, seed: (Date.now() % 1000000007) | 0 });
+    UG.store.set('solarsiege.orbit', app.opts.orbit ? '1' : '0');
+    app.game = new UG.Game({ system: sys, difficulty: app.opts.difficulty, free: app.opts.free, orbit: app.opts.orbit, seed: (Date.now() % 1000000007) | 0 });
     app.ren.setGame(app.game);
     app.ren.labels = true;
     app.ren.marker = -1;
@@ -112,6 +113,14 @@
         const evs = g.events.splice(0);
         for (const e of evs) UI.event(e);
       }
+      app.ren.alpha = g.phase === 'play' ? Math.min(1, acc / 100) : 1;
+      const rode = app.ren.follow(g);
+      if (rode) {
+        if (down) { down.cx += rode[0]; down.cy += rode[1]; }
+        // the ground moved under the pointer, so aim again
+        if (app.mouse) { const o = app.tool; [app.ren.hoverX, app.ren.hoverY] = app.ren.toSpace(app.mouse[0], app.mouse[1]); if (o) { o.x = app.ren.hoverX; o.y = app.ren.hoverY; } }
+        if (app.tool && app.tool.at) { const o = app.tool; if (o.lock >= 0) o.at = UG.tileXY(g.sys, o.lock); else { const f = g.flow(...o.at); o.at = [o.at[0] + f[0], o.at[1] + f[1]]; } }
+      }
       if (!down) app.ren.stepCam(dt);
       if (app.card) UI.placeCard();
       if (g.phase !== 'spawn') UG.Snd.scan(g, app.ren);
@@ -128,7 +137,7 @@
       c.x = (wide ? -cv.width * 0.17 / c.z : 0) + 60 + Math.sin(now / 24000) * 120;
       c.y = 130 + Math.cos(now / 19000) * 90;
     }
-    app.ren.alpha = app.mode === 'game' && g.phase === 'play' ? Math.min(1, acc / 100) : 1;
+    if (app.mode !== 'game') app.ren.alpha = 1;
     app.ren.flush();
     app.ren.draw(now);
   }
@@ -389,6 +398,11 @@
     const act0 = el.dataset.act, v = el.dataset.v, id = +el.dataset.id;
     const g = app.game;
     switch (act0) {
+      case 'orbit': {
+        app.opts.orbit = !!v;
+        if (app.mode === 'game') { app.game.orbits = app.opts.orbit; UG.store.set('solarsiege.orbit', v ? '1' : '0'); UI.pauseMenu(); } else { const inp = $('pname'); if (inp) app.opts.name = inp.value; UI.menu(); }
+        break;
+      }
       case 'diff': case 'mode': { const inp = $('pname'); if (inp) app.opts.name = inp.value; if (act0 === 'diff') app.opts.difficulty = v; else app.opts.free = !!v; UI.menu(); break; }
       case 'card-close': UI.closeCard(); break;
       case 'card-up': {

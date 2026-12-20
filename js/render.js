@@ -54,6 +54,7 @@
       this.tool = null;
       this.ping = null;
       this.alpha = 1;
+      this.rode = [0, 0]; // how far the view was carried by orbiting worlds, see orbit.js
       this.labels = true;
       this.swords = new Path2D(UG.ICON_PATHS.attack);
       this.initFx();

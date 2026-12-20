@@ -163,7 +163,8 @@
     },
     // A glowing wake behind a ship, remembered from where it has been.
     trail(s, x, y, w, color, z, now, len) {
-      const ctx = this.ctx, tr = s.tr || (s.tr = []);
+      const ctx = this.ctx, tr = s.tr || (s.tr = []), [rx, ry] = this.rode, r = s.trR || (s.trR = [rx, ry]);
+      if (r[0] !== rx || r[1] !== ry) { for (const q of tr) { q[0] += rx - r[0]; q[1] += ry - r[1]; } r[0] = rx; r[1] = ry; }
       if (!s.trAt || now - s.trAt > 45) { s.trAt = now; tr.push([x, y]); if (tr.length > (len || 12)) tr.shift(); }
       if (tr.length < 2 || z < 0.4) return;
       const ox = this.ox, oy = this.oy;

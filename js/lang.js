@@ -74,6 +74,7 @@
       e_nukeSeen: '{x} fırlattı: {s}', sound: 'Ses', music: 'Müzik', disaster: 'Bir felaket',
       l_cap: 'Asker tavanı', l_trade: 'Yük gemisi aralığı', l_slots: 'Gemi hakkı', l_repair: 'Onarım (can/sn)', l_convoy: 'Konvoy aralığı', l_shots: 'Üst üste atış', l_range: 'Menzil (kare)', l_missiles: 'Hazır füze', l_ship: 'Sefer aralığı', l_dome: 'Kubbe (kare)', l_hole: 'Kara deliği durdurur', lv_head: 'SEVİYE', s_n: '{n} sn',
       price_path: 'Her yenisi pahalanır', raise_tip: 'Seviye yükseltmek için kurulu olana tıkla.', raise: 'Yükselt', remove: 'Yık', sure: 'Emin misin?', at_max: 'Son seviye', now_next: 'Şimdi → sonra', w_no_levels: 'Bunun seviyesi yok', one_level: 'Seviyesi yok, tek seferde tam güç.',
+      orbits: 'Gezegenler', o_on: 'Dönüyor', o_off: 'Sabit',
       mode: 'Mod', m_normal: 'Normal maç', m_free: 'Serbest mod', m_free_d: 'Her şey açık, para sınırsız, bekleme yok. Seçtiğin dünya komple senin olur, rakipler sana saldırmaz.',
       fr_t: 'SERBEST MOD', fr_claim: 'Dünya al', fr_calm: 'Rakipler: sakin', fr_angry: 'Rakipler: saldırgan', fr_speed: 'Hız', b_claim: 'Almak istediğin dünyaya tıkla', fr_got: '{w} artık senin.',
       r_attack: 'Saldır', r_ship: 'Dropship', r_ally: 'İttifak', r_focus: 'Odakla', r_info: 'Bilgi',
@@ -99,6 +100,7 @@
         'Sağ tık: saldır, Dropship, filo, ittifak ve bilgi menüsü.',
         'Fare tekerleği yakınlaştırır, sürükleyince harita kayar. Boşluk: duraklat. H: üssüne dön.',
         'Büyüdükçe alt çubukta yeni yapılar, gemiler ve silahlar açılır. Sıradakini kilitli düğmede görürsün.',
+        'Gezegenler yavaşça döner, komşuların uzaklaşıp yaklaşır. Duraklatma menüsünden durdurabilirsin.',
         'Dünyaların %80\'ini alan kazanır.'
       ]
     },
@@ -174,6 +176,7 @@
       e_nukeSeen: '{x} launched: {s}', sound: 'Sound', music: 'Music', disaster: 'A disaster',
       l_cap: 'Troop cap', l_trade: 'A freighter every', l_slots: 'Ship slots', l_repair: 'Repair (hull/s)', l_convoy: 'A convoy every', l_shots: 'Shots in a row', l_range: 'Range (tiles)', l_missiles: 'Missiles ready', l_ship: 'A trip every', l_dome: 'Dome (tiles)', l_hole: 'Stops black holes', lv_head: 'LEVEL', s_n: '{n} s',
       price_path: 'Each one costs more', raise_tip: 'Click a built one to raise its level.', raise: 'Upgrade', remove: 'Demolish', sure: 'Are you sure?', at_max: 'Top level', now_next: 'Now → next', w_no_levels: 'This one has no levels', one_level: 'No levels, full strength at once.',
+      orbits: 'Planets', o_on: 'Orbiting', o_off: 'Fixed',
       mode: 'Mode', m_normal: 'Normal match', m_free: 'Free mode', m_free_d: 'Everything is open, credits never run out and nothing needs waiting. The world you choose is all yours, and rivals leave you alone.',
       fr_t: 'FREE MODE', fr_claim: 'Take a world', fr_calm: 'Rivals: calm', fr_angry: 'Rivals: hostile', fr_speed: 'Speed', b_claim: 'Click the world you want', fr_got: '{w} is yours now.',
       r_attack: 'Attack', r_ship: 'Dropship', r_ally: 'Ally', r_focus: 'Focus', r_info: 'Info',
@@ -199,6 +202,7 @@
         'Right-click: attack, dropship, fleet, alliance and info.',
         'Mouse wheel zooms, dragging moves the map. Space: pause. H: back to your base.',
         'As you grow, new structures, ships and weapons open in the bar. The locked button shows what is next.',
+        'The planets circle slowly, so neighbours drift closer and apart. The pause menu can stop them.',
         'The first to hold 80% of the worlds wins.'
       ]
     }

@@ -2,36 +2,37 @@
 // The solar system: bodies, their tile grids and terrain.
 (function (UG) {
   // r: radius in tiles. orbit: distance from the parent's centre in space units. ang: degrees.
+  // sway: how many degrees a planet may run ahead of or behind the others (see orbit.js); checked so that no two systems ever touch.
   // Parents come before their moons.
   const BODIES = [
-    { key: 'mercury', tr: 'Merkür', en: 'Mercury', r: 48, orbit: 200, ang: 205 },
-    { key: 'venus', tr: 'Venüs', en: 'Venus', r: 72, orbit: 320, ang: 330 },
-    { key: 'earth', tr: 'Dünya', en: 'Earth', r: 80, orbit: 470, ang: 120 },
+    { key: 'mercury', tr: 'Merkür', en: 'Mercury', r: 48, orbit: 196, ang: 205 },
+    { key: 'venus', tr: 'Venüs', en: 'Venus', r: 72, orbit: 332, ang: 330, sway: 34 },
+    { key: 'earth', tr: 'Dünya', en: 'Earth', r: 80, orbit: 470, ang: 120, sway: 29.5 },
     { key: 'moon', tr: 'Ay', en: 'Moon', r: 36, parent: 'earth', orbit: 130, ang: 140 },
-    { key: 'mars', tr: 'Mars', en: 'Mars', r: 60, orbit: 640, ang: 35 },
+    { key: 'mars', tr: 'Mars', en: 'Mars', r: 60, orbit: 640, ang: 35, sway: 29.5 },
     { key: 'phobos', tr: 'Phobos', en: 'Phobos', r: 12, parent: 'mars', orbit: 85, ang: 250 },
     { key: 'deimos', tr: 'Deimos', en: 'Deimos', r: 9, parent: 'mars', orbit: 110, ang: 120 },
-    { key: 'vesta', tr: 'Vesta', en: 'Vesta', r: 18, orbit: 770, ang: 160 },
-    { key: 'ceres', tr: 'Ceres', en: 'Ceres', r: 26, orbit: 810, ang: 255 },
-    { key: 'jupiter', tr: 'Jüpiter', en: 'Jupiter', r: 150, orbit: 1060, ang: 300 },
-    { key: 'io', tr: 'Io', en: 'Io', r: 32, parent: 'jupiter', orbit: 200, ang: 250 },
-    { key: 'europa', tr: 'Europa', en: 'Europa', r: 30, parent: 'jupiter', orbit: 248, ang: 330 },
-    { key: 'ganymede', tr: 'Ganymede', en: 'Ganymede', r: 44, parent: 'jupiter', orbit: 300, ang: 290 },
-    { key: 'callisto', tr: 'Callisto', en: 'Callisto', r: 40, parent: 'jupiter', orbit: 360, ang: 10 },
-    { key: 'saturn', tr: 'Satürn', en: 'Saturn', r: 128, orbit: 1330, ang: 65, rings: true },
+    { key: 'vesta', tr: 'Vesta', en: 'Vesta', r: 18, orbit: 770, ang: 160, sway: 34 },
+    { key: 'ceres', tr: 'Ceres', en: 'Ceres', r: 26, orbit: 810, ang: 255, sway: 9 },
+    { key: 'jupiter', tr: 'Jüpiter', en: 'Jupiter', r: 150, orbit: 1060, ang: 300, sway: 9 },
+    { key: 'io', tr: 'Io', en: 'Io', r: 32, parent: 'jupiter', orbit: 190, ang: 250 },
+    { key: 'europa', tr: 'Europa', en: 'Europa', r: 30, parent: 'jupiter', orbit: 254, ang: 330 },
+    { key: 'ganymede', tr: 'Ganymede', en: 'Ganymede', r: 44, parent: 'jupiter', orbit: 330, ang: 290 },
+    { key: 'callisto', tr: 'Callisto', en: 'Callisto', r: 40, parent: 'jupiter', orbit: 416, ang: 10 },
+    { key: 'saturn', tr: 'Satürn', en: 'Saturn', r: 128, orbit: 1330, ang: 65, sway: 16.5, rings: true },
     { key: 'enceladus', tr: 'Enceladus', en: 'Enceladus', r: 16, parent: 'saturn', orbit: 285, ang: 30 },
     { key: 'rhea', tr: 'Rhea', en: 'Rhea', r: 24, parent: 'saturn', orbit: 330, ang: 110 },
     { key: 'titan', tr: 'Titan', en: 'Titan', r: 44, parent: 'saturn', orbit: 400, ang: 60 },
-    { key: 'uranus', tr: 'Uranüs', en: 'Uranus', r: 96, orbit: 1230, ang: 185 },
+    { key: 'uranus', tr: 'Uranüs', en: 'Uranus', r: 96, orbit: 1230, ang: 185, sway: 34 },
     { key: 'miranda', tr: 'Miranda', en: 'Miranda', r: 14, parent: 'uranus', orbit: 140, ang: 150 },
     { key: 'titania', tr: 'Titania', en: 'Titania', r: 24, parent: 'uranus', orbit: 180, ang: 230 },
-    { key: 'neptune', tr: 'Neptün', en: 'Neptune', r: 94, orbit: 1500, ang: 345 },
+    { key: 'neptune', tr: 'Neptün', en: 'Neptune', r: 94, orbit: 1500, ang: 345, sway: 12.5 },
     { key: 'triton', tr: 'Triton', en: 'Triton', r: 32, parent: 'neptune', orbit: 170, ang: 300 },
-    { key: 'pluto', tr: 'Plüton', en: 'Pluto', r: 34, orbit: 1560, ang: 120 },
+    { key: 'pluto', tr: 'Plüton', en: 'Pluto', r: 34, orbit: 1560, ang: 120, sway: 13 },
     { key: 'charon', tr: 'Charon', en: 'Charon', r: 22, parent: 'pluto', orbit: 72, ang: 60 },
-    { key: 'makemake', tr: 'Makemake', en: 'Makemake', r: 22, orbit: 1640, ang: 150 },
-    { key: 'haumea', tr: 'Haumea', en: 'Haumea', r: 22, orbit: 1600, ang: 235 },
-    { key: 'eris', tr: 'Eris', en: 'Eris', r: 30, orbit: 1700, ang: 20 }
+    { key: 'makemake', tr: 'Makemake', en: 'Makemake', r: 22, orbit: 1640, ang: 150, sway: 13 },
+    { key: 'haumea', tr: 'Haumea', en: 'Haumea', r: 22, orbit: 1600, ang: 235, sway: 34 },
+    { key: 'eris', tr: 'Eris', en: 'Eris', r: 30, orbit: 1700, ang: 20, sway: 16 }
   ];
   UG.BODIES = BODIES;
   UG.SUN_R = 105;
