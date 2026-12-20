@@ -270,6 +270,17 @@ body.tall .bb.slots { order: -1; width: 100%; justify-content: center; border-ri
 }
 
 /* short windows: fewer toasts, so they stay clear of the panels above them */
+/* short windows: the title moves to one line so the whole menu stays in view */
+@media (max-height: 760px) {
+  #menu { gap: 12px; justify-content: safe center; overflow-y: auto; }
+  .title { font-size: clamp(30px, 6vw, 44px); flex: none; }
+  .title span { display: inline-block; }
+  .title span + span { margin-left: 0.25em; }
+}
+@media (max-height: 620px) {
+  #menu .menu-panel { gap: 5px; padding: 10px 16px; flex: none; }
+  #menu .desc { display: none; }
+}
 @media (max-height: 720px) { #toasts > :not(:nth-last-child(-n+2)) { display: none; } }
 
 /* news of wars and alliances */
