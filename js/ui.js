@@ -269,7 +269,7 @@
     setTimeout(() => el.remove(), 7000);
   };
   // Some messages would flood the screen, so each kind waits this many ms before it may show again.
-  const GAP = { laserHit: 2000, doomSeen: 4000, lostTrader: 20000, nukeSeen: 15000, ally: 9000, shipBack: 6000, lost: 900, captured: 900, capture: 900, shotDrop: 5000, nukeIn: 2500, fell: 1500 };
+  const GAP = { laserHit: 2000, doomSeen: 4000, lostTrader: 20000, nukeSeen: 15000, ally: 9000, shipBack: 6000, lost: 900, captured: 900, capture: 900, shotDrop: 5000, gotWreck: 3000, nukeIn: 2500, fell: 1500 };
   const lastAt = {};
   UI.event = function (e) {
     const g = app.game, me = g.human, name = id => (g.players[id] ? g.players[id].name : '');
@@ -291,7 +291,7 @@
       case 'doomMe': case 'doomSeen': say(e.k, e.k === 'doomMe' ? 'bad' : 'info', { w: wn(e.w) }); if (e.k === 'doomMe') UG.Snd.siren(); break;
       case 'doomCharge': UG.Snd.play('charge'); if (e.mine || g.players[me].pw[e.w]) UI.alert(icon('pdest') + ' ' + esc(t('e_doomCharge', { w: wn(e.w) }))); break;
       case 'doomFire': say('doomFire', 'info', { w: wn(e.w) }); UG.Snd.play('nuke'); break;
-      case 'conquered': say('conquered', 'good', { c: fmt(e.c) }); break;
+      case 'conquered': case 'gotWreck': say(e.k, 'good', { c: fmt(e.c) }); break;
       case 'attacked': say('attacked', 'bad', { n: fmt(e.n) }); break;
       case 'shipIncoming': case 'shipLanded': case 'captured': case 'lost': case 'lostShip': case 'lostDrop': case 'lostTrader': case 'nukeLost': case 'nukeHit': say(e.k, 'bad'); break;
       case 'myShipLanded': case 'capture': case 'sank': case 'shotDrop': case 'nukeStopped': case 'nukeDone': say(e.k, 'good'); break;

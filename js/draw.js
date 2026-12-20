@@ -154,11 +154,12 @@
         if (mine && z > 0.25) { ctx.strokeStyle = UG.rgbStr(g.players[s.owner].rgb, 0.28); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke(); }
         if (!seen(x, y, 70)) continue;
         if (z < 0.5) { ctx.fillStyle = g.players[s.owner].color; ctx.fillRect(x - 1, y - 1, 2, 2); continue; }
-        const k = Math.max(UG.clamp(z * 0.27, 0.5, 2), Math.min(2.6, z * 0.2));
+        const k = this.shipK('cargo', z);
         this.flyer('cargo', s.id % 3, g.players[s.owner].color, x, y, Math.atan2(ty - y, tx - x), k, 'blue', now);
         if ((now / 900 + s.id * 0.37) % 1 < 0.12) this.glowAt(x, y - 9 * k, 5 * k, '255,80,70', 1);
       }
-      // warships
+      // wrecks, then the warships
+      for (const w of g.wrecks) this.drawWreck(w, ox, oy, z, now, seen);
       for (const s of g.fleet) {
         if (s.dead) continue;
         const [ax, ay] = this.at(s), x = ox + ax * z, y = oy + ay * z, mine = s.owner === me, sel = this.selected && this.selected.has(s.id);
@@ -167,10 +168,10 @@
           ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ox + s.px * z, oy + s.py * z); ctx.stroke(); ctx.setLineDash([]);
         }
         if (!seen(x, y, 60)) continue;
-        const k = this.shipScale(z, mine), R = UG.ATLAS.at.fly[s.key].len * k * 0.55;
-        this.trail(s, ax, ay, R * 0.3, '#ff8a3a', z, now, s.key === 'drone' ? 8 : 14);
-        this.wound(s, ax, ay);
-        this.flyer(s.key, 0, g.players[s.owner].color, x, y, this.turn(s, s.a), k, s.key === 'drone' ? 'blue' : 'fire', now);
+        const k = this.shipK(s.key, z, mine), a = this.turn(s, s.a), R = UG.ATLAS.at.fly[s.key].len * k * 0.55;
+        if (s.state === 'fight') s.tr = null; else this.trail(s, ax, ay, R * 0.3, '#ff8a3a', z, now, s.key === 'drone' ? 8 : 14);
+        this.flyer(s.key, 0, g.players[s.owner].color, x, y, a, k, s.key === 'drone' ? 'blue' : 'fire', now);
+        this.hurt(s, s.key, a, x, y, k, z, now);
         if (sel) this.circle(x, y, R + 8, '#6ee1ff', 2);
         if (mine || s.hull < s.max) {
           const w = R * 1.7;
@@ -180,16 +181,7 @@
           }
         }
       }
-      // shots: a bright bolt that crosses in a fifth of a second
-      for (const s of g.shots) {
-        if (s.at == null) s.at = now;
-        const f = (now - s.at) / 220;
-        if (f > 1) continue;
-        const x = ox + (s.x + (s.tx - s.x) * f) * z, y = oy + (s.y + (s.ty - s.y) * f) * z, a = Math.atan2(s.ty - s.y, s.tx - s.x), L = (s.big ? 16 : 10) * Math.max(1, z * 0.6);
-        ctx.strokeStyle = s.c; ctx.lineWidth = s.big ? 5 : 3.5; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * L, y - Math.sin(a) * L); ctx.lineTo(x, y); ctx.stroke();
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineCap = 'butt';
-      }
+      this.drawBattle(ox, oy, z, now, seen);
       ctx.lineWidth = 1;
       // missiles with their burning trail and the circle they will wipe out
       for (const m of g.missiles) {

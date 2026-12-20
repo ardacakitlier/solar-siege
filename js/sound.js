@@ -161,13 +161,15 @@
   // Plays what just happened in the match. Every item is marked, so it sounds once.
   Snd.scan = function (g, ren) {
     for (const b of g.booms) {
-      if (b.snd) continue;
+      if (b.snd || b.t > g.tick) continue;
       b.snd = true;
       const v = near(ren, b.x, b.y);
       if (b.shield) Snd.play('shield', v);
       else if (b.nuke) Snd.play(b.key === 'hydrogen' ? 'boomH' : 'boomA', Math.max(0.35, v)); else Snd.play(b.r > 11 ? 'bigboom' : 'boom', v, b.r < 6 ? 1.25 : 1);
     }
-    for (const s of g.shots) if (!s.snd) { s.snd = true; Snd.play(s.big ? 'heavy' : 'shot', near(ren, s.x, s.y) * (s.k === 'drone' ? 0.4 : 1), s.k === 'drone' ? 1.5 : 1); }
+    for (const s of g.shots) if (!s.snd) { s.snd = true; Snd.play('heavy', near(ren, s.x, s.y)); }
+    // one sound for each salvo
+    for (const q of g.shells) if (!q.snd && q.wait <= 0) { q.snd = true; if (!q.i) Snd.play(q.k === 'bolt' || q.k === 'pulse' ? 'shot' : 'heavy', near(ren, q.x, q.y) * { bolt: 0.7, pulse: 0.35, shell: 0.8, main: 1 }[q.k], { bolt: 1.1, pulse: 1.5, shell: 1, main: 0.6 }[q.k]); }
     for (const b of g.beams) if (!b.snd) { b.snd = true; Snd.play(b.flare ? 'scatter' : b.w > 6 ? 'orbital' : 'scatter', near(ren, b.tx, b.ty) * (b.flare ? 0.6 : 1), b.flare ? 0.7 : 1); }
     for (const q of g.zaps) {
       const age = g.tick - q.t0, v = Math.max(q.by === g.human ? 0.35 : 0, near(ren, q.tx, q.ty), near(ren, q.gun.x, q.gun.y) * 0.8);

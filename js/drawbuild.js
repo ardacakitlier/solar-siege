@@ -46,10 +46,15 @@
     // ---------- things that fly ----------
     // Where point p of a ship shows on the screen when it heads for a, counted from its middle.
     flySpot(a, k, p) { const b = Math.atan2(Math.sin(a) / SE, Math.cos(a)); return [(p[0] * Math.cos(b) - p[1] * Math.sin(b)) * k, ((p[0] * Math.sin(b) + p[1] * Math.cos(b)) * SE - p[2] * CE) * k]; },
+    // Which picture fits heading a: its number, the heading it was made for, and how far it still has to be turned.
+    facing(key, a) {
+      const n = A.at.fly[key].dirs, b = Math.atan2(Math.sin(a) / SE, Math.cos(a)), i = ((Math.round(b / TAU * n) % n) + n) % n, e = i / n * TAU, t = a - Math.atan2(Math.sin(e) * SE, Math.cos(e));
+      return [i, e, Math.atan2(Math.sin(t), Math.cos(t))];
+    },
     // key: which one, v: which variant, a: where it heads on the screen, k: pixels per unit, flame: the colour of its fire
     flyer(key, v, color, x, y, a, k, flame, now) {
-      const ctx = this.ctx, F = A.at.fly[key], n = F.dirs, b = Math.atan2(Math.sin(a) / SE, Math.cos(a)), i = ((Math.round(b / TAU * n) % n) + n) % n, e = i / n * TAU, turn = a - Math.atan2(Math.sin(e) * SE, Math.cos(e));
-      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(Math.sin(turn), Math.cos(turn)));
+      const ctx = this.ctx, F = A.at.fly[key], [i, e, turn] = this.facing(key, a);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(turn);
       if (flame && F.eng.length) {
         const dx = -Math.cos(e), dy = -Math.sin(e) * SE, d = Math.hypot(dx, dy) || 1, hot = `rgba(${flame === 'blue' ? '150,230,255' : '255,226,150'},`, mid = `rgba(${flame === 'blue' ? '60,150,255' : '255,130,40'},`;
         ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
@@ -66,6 +71,14 @@
     },
     // pixels per unit for the ships; own ones never get too small to find
     shipScale(z, mine) { return Math.max(UG.clamp(z * 0.5, mine ? 0.72 : 0.42, 1.8), Math.min(3, z * 0.22)); },
+
+    shipK(key, z, mine) {
+      if (key === 'cargo') return Math.max(UG.clamp(z * 0.27, 0.5, 2), Math.min(2.6, z * 0.2));
+      if (key === 'drop') return Math.max(UG.clamp(z * 0.5, mine ? 1.2 : 0.8, 2), Math.min(3, z * 0.24));
+      if (key === 'pdest') return UG.clamp(z * 1.05, 0.75, 4.2);
+      if (key === 'hub') return z * 0.95;
+      return this.shipScale(z, mine) * (key === 'miner' ? 0.8 : 1);
+    },
 
     // ---------- buildings that move ----------
     // How each hatch of a silo stands. A hatch jumps open for a launch and opens slowly while its owner takes aim.

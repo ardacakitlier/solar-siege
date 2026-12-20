@@ -393,7 +393,7 @@
         for (const q of this.fleet) if (!q.dead && q.mother === s) n++;
         if (n >= 5) continue;
         const u = UG.UNIT.drone;
-        this.fleet.push({ id: this.nextId++, key: 'drone', owner: s.owner, mother: s, x: s.x, y: s.y, px: s.x, py: s.y, a: s.a, hull: u.hull, max: u.hull, dmg: u.dmg, reload: 0, kills: 0, rank: 0, state: 'move', foe: null, dead: false });
+        this.fleet.push({ id: this.nextId++, key: 'drone', owner: s.owner, mother: s, x: s.x, y: s.y, px: s.x, py: s.y, a: s.a, hull: u.hull, max: u.hull, dmg: u.dmg, kills: 0, rank: 0, state: 'move', foe: null, dead: false });
       }
       this.stepMiners();
       this.stepSpace();

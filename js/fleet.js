@@ -1,7 +1,7 @@
 'use strict';
 // Warships and missiles. Extends Game.
 (function (UG) {
-  const SIGHT = 120, RANGE = 85, RELOAD = 30;
+  const SIGHT = 120, RANGE = 85;
   UG.FLEET_MAX = 12;
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -12,6 +12,7 @@
       this.shots = [];
       this.missiles = [];
       this.booms = [];
+      this.initBattle();
     },
 
     // ---------- warships ----------
@@ -31,7 +32,7 @@
       if (p.credits < price) return 'poor';
       p.credits -= price;
       const at = this.nearest(st, x, y);
-      const s = { id: this.nextId++, key, owner: pid, x: at.x, y: at.y, px: x, py: y, a: 0, hull: u.hull, max: u.hull, dmg: u.dmg, reload: 0, kills: 0, rank: 0, state: 'move', foe: null, dead: false };
+      const s = { id: this.nextId++, key, owner: pid, x: at.x, y: at.y, px: x, py: y, a: 0, hull: u.hull, max: u.hull, dmg: u.dmg, kills: 0, rank: 0, state: 'move', foe: null, dead: false };
       this.fleet.push(s);
       return s;
     },
@@ -78,8 +79,8 @@
       for (const s of this.fleet) {
         if (s.dead) continue;
         const p = this.players[s.owner];
-        if (!p.alive) { s.dead = true; continue; }
-        let gx = s.px, gy = s.py;
+        if (!p.alive) { this.sink(s); continue; }
+        let gx = s.px, gy = s.py, pace = 1;
         if (s.state !== 'back' && s.key !== 'drone' && s.hull < s.max * 0.35 && this.stationsOf(p).length) { s.state = 'back'; s.foe = null; if (s.owner === this.human) this.events.push({ k: 'shipBack', s: s.key }); }
         if (s.state === 'back') {
           const st = this.nearest(this.stationsOf(p), s.x, s.y);
@@ -94,57 +95,29 @@
           if (f && !f.o.dead && dist(f.o, { x: s.px, y: s.py }) < SIGHT * 1.6) {
             const d = dist(s, f.o);
             s.state = 'fight';
-            if (d > RANGE * 0.6) { gx = f.o.x; gy = f.o.y; } else { gx = s.x; gy = s.y; }
-            s.a = Math.atan2(f.o.y - s.y, f.o.x - s.x);
-            if (d < RANGE && tk >= s.reload) { s.reload = tk + RELOAD; this.fire(s, f); }
+            [gx, gy, pace] = this.dance(s, f, d);
+            if (d < RANGE) this.shoot(s, f);
           } else {
             s.foe = null;
-            if (dist(s, { x: s.px, y: s.py }) < 5) {
-              // on patrol: slow circles around the post
-              s.state = 'idle';
-              const a = tk * 0.02 + s.id;
-              gx = s.px + Math.cos(a) * 9; gy = s.py + Math.sin(a) * 9;
-            } else if (s.state !== 'idle') s.state = 'move';
-            else { const a = tk * 0.02 + s.id; gx = s.px + Math.cos(a) * 9; gy = s.py + Math.sin(a) * 9; }
+            const off = dist(s, { x: s.px, y: s.py });
+            if (off < 5) s.state = 'idle'; else if (s.state !== 'idle') s.state = 'move';
+            if (s.state === 'idle') {
+              // on patrol: slow circles around the post, or a trip to a wreck nearby
+              const a = tk * 0.02 + s.id, w = this.salvage(s);
+              gx = w ? w.x : s.px + Math.cos(a) * 9; gy = w ? w.y : s.py + Math.sin(a) * 9;
+              pace = w ? 0.7 : off > 16 ? 0.5 : 0.35 / UG.UNIT[s.key].speed;
+            }
           }
         }
         const dx = gx - s.x, dy = gy - s.y, d = Math.hypot(dx, dy);
+        s.mx = s.my = 0;
         if (d > 0.5) {
-          const v = Math.min(d, s.state === 'idle' ? 0.35 : UG.UNIT[s.key].speed);
-          s.x += dx / d * v; s.y += dy / d * v;
+          const v = Math.min(d, UG.UNIT[s.key].speed * pace);
+          s.mx = dx / d * v; s.my = dy / d * v; s.x += s.mx; s.y += s.my;
           if (s.state !== 'fight') s.a = Math.atan2(dy, dx);
         }
       }
       if (tk % 10 === 0) { this.fleet = this.fleet.filter(s => !s.dead); this.shots = this.shots.filter(s => tk - s.t < 12); this.booms = this.booms.filter(b => tk - b.t < 40); }
-    },
-    fire(s, f) {
-      const o = f.o, me = this.human, p = this.players[s.owner];
-      this.shots.push({ x: s.x, y: s.y, tx: o.x, ty: o.y, t: this.tick, c: p.color, big: s.key === 'destroyer' || s.key === 'superd', k: s.key });
-      if (f.kind === 'trade') {
-        o.dead = true;
-        this.pay(p, o.value);
-        if (s.owner === me) { this.floats.push({ x: o.x, y: o.y, n: o.value, t: this.tick }); this.events.push({ k: 'gotTrader', c: o.value }); }
-        if (o.owner === me) this.events.push({ k: 'lostTrader', x: p.name });
-        return;
-      }
-      if (f.kind === 'drop') {
-        o.dead = true;
-        this.booms.push({ x: o.x, y: o.y, r: 6, t: this.tick });
-        this.kill(s);
-        if (s.owner === me) this.events.push({ k: 'shotDrop', x: this.players[o.from].name });
-        if (o.from === me) this.events.push({ k: 'lostDrop', x: p.name });
-        return;
-      }
-      // a shield barge of the target's side softens the hit
-      const cover = o.key !== 'barge' && this.fleet.some(b => !b.dead && b.key === 'barge' && (b.owner === o.owner || this.allied(b.owner, o.owner)) && dist(b, o) < UG.BARGE_RANGE);
-      o.hull -= s.dmg * (1 + s.rank * 0.2) * (cover ? 0.7 : 1);
-      if (o.hull > 0) return;
-      o.dead = true;
-      this.booms.push({ x: o.x, y: o.y, r: o.key === 'drone' ? 5 : o.key === 'pdest' || o.key === 'dyson' ? 30 : 12, t: this.tick });
-      this.kill(s);
-      if (o.key === 'drone') return;
-      if (s.owner === me) this.events.push({ k: 'sank', s: o.key, x: this.players[o.owner].name });
-      if (o.owner === me) this.events.push({ k: 'lostShip', s: o.key, x: p.name });
     },
     // Two kills per rank, three ranks at most: more damage and more hull.
     kill(s) {

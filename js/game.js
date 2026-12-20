@@ -534,6 +534,8 @@
       if (this.free && this.human && this.players[this.human].alive) { const h = this.players[this.human]; h.credits = 1e9; h.peak = 1; }
       this.stepBuild();
       this.stepFleet();
+      this.stepShells();
+      this.stepWrecks();
       this.stepMissiles();
       this.stepArsenal();
       for (const a of this.attacks) if (!a.dead) this.stepAttack(a);

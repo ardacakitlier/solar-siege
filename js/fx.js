@@ -180,11 +180,6 @@
       ctx.fillStyle = gr('40', '18'); ribbon(1.1); ctx.fillStyle = gr('70', '30'); ribbon(0.6); ctx.fillStyle = gr('b0', '50'); ribbon(0.26);
       ctx.globalCompositeOperation = 'source-over';
     },
-    wound(s, x, y) {
-      if (s.hull > s.max * 0.5 || Math.random() > this.dt / 130) return;
-      const hot = Math.random() < 0.35;
-      this.emit(x + rand(-2, 2), y + rand(-2, 2), { vx: rand(-0.004, 0.004), vy: rand(-0.012, -0.004), life: hot ? 500 : 900, s: hot ? 0.5 : 1.2, grow: hot ? 0 : 0.002, c: hot ? '#ffae4a' : '#5a5660', a: hot ? 1 : 0.6, glow: hot });
-    },
 
     // ---------- missiles ----------
     // Each kind flies in its own way: a quick dart, a heavy rocket in fire and smoke, an orb that bends light.
@@ -308,6 +303,8 @@
 
     // ---------- explosions ----------
     boom(b, ox, oy, z, now) {
+      if (b.t > this.game.tick) return;
+      if (b.key === 'ship') return this.shipBoom(b, ox, oy, z, now);
       const x = ox + b.x * z, y = oy + b.y * z, R = b.r * z, ctx = this.ctx;
       if (b.at == null) {
         b.at = now;

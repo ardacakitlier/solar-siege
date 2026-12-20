@@ -134,7 +134,7 @@
       // miners fly out to a rock, cut it loose and tow it home
       for (const m of g.miners) {
         if (m.dead) continue;
-        const [ax, ay] = this.at(m), x = ox + ax * z, y = oy + ay * z, p = g.players[m.owner], mine = m.owner === me, o = m.rock, a = this.turn(m, m.a), k = this.shipScale(z, mine) * 0.8;
+        const [ax, ay] = this.at(m), x = ox + ax * z, y = oy + ay * z, p = g.players[m.owner], mine = m.owner === me, o = m.rock, a = this.turn(m, m.a), k = this.shipK('miner', z, mine);
         if (mine && z > 0.22) { ctx.strokeStyle = UG.rgbStr(p.rgb, 0.35); ctx.setLineDash([3, 7]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ox + m.tx * z, oy + m.ty * z); ctx.stroke(); ctx.setLineDash([]); }
         if (!seen(x, y, 60)) continue;
         if (z < 0.3 && !mine) { ctx.fillStyle = p.color; ctx.fillRect(x - 1, y - 1, 2, 2); continue; }
@@ -186,7 +186,7 @@
 
     drawDoom(d, ox, oy, z, W, H, now) {
       if (d.dead) return;
-      const ctx = this.ctx, g = this.game, p = g.players[d.owner], wd = g.sys.worlds[d.w], [ax, ay] = this.at(d), x = ox + ax * z, y = oy + ay * z, wx = ox + wd.cx * z, wy = oy + wd.cy * z, k = UG.clamp(z * 1.05, 0.75, 4.2);
+      const ctx = this.ctx, g = this.game, p = g.players[d.owner], wd = g.sys.worlds[d.w], [ax, ay] = this.at(d), x = ox + ax * z, y = oy + ay * z, wx = ox + wd.cx * z, wy = oy + wd.cy * z, k = this.shipK('pdest', z);
       const pulse = 0.5 + 0.5 * Math.sin(now / 140), tp = this.flySpot(d.a, k, UG.ATLAS.at.fly.pdest.tip), tip = [x + tp[0], y + tp[1]];
       if (d.state !== 'fire') this.circle(wx, wy, (wd.r + 7) * z + 4, `rgba(255,70,60,${0.35 + 0.6 * pulse})`, 3, [12, 8]);
       if (d.state === 'fire' && g.tick - d.t0 < 62) {
@@ -195,6 +195,7 @@
         this.glowAt(tip[0], tip[1], w * 1.6, '255,190,130', 1); this.glowAt(wx, wy, w * 4, '255,90,40', 0.9); this.glowAt(wx, wy, w * 2, '255,240,215', 1);
       }
       this.flyer('pdest', 0, p.color, x, y, d.a, k, 'fire', now);
+      this.hurt(d, 'pdest', d.a, x, y, k, z, now);
       if (d.state === 'charge') {
         const f = Math.min(1, (g.tick - d.t0) / 120), q = 12 * k * f;
         this.glowAt(tip[0], tip[1], q * (3 + 0.5 * pulse), '255,70,40', 0.9); this.glowAt(tip[0], tip[1], q * 1.4, '255,236,205', 1);
