@@ -4,7 +4,7 @@ A pixel-art strategy game about conquering the solar system, playable in the bro
 
 The game is playable in English and Turkish. You play solo against bots.
 
-> Work in progress. Current version: **0.8.1** (planets circle the sun and moons circle their planets, with everything on and around them)
+> Work in progress. Current version: **0.9.0** (Star Bases: your own base in open space that grows through five levels)
 
 ## How to play
 
@@ -22,6 +22,7 @@ Nothing to install. Download the files and double-click `index.html`.
 10. Make alliances with empires, or break them.
 11. Click one of your buildings to see what it does, what the next level adds, and to upgrade or demolish it.
 12. The worlds circle slowly. Neighbours drift closer and apart, which changes what is near and what a laser can reach.
+13. Build a Star Base in open space. It grows through five levels: core, turrets, shipyard, shield and great gun. Dropships can start from it, and rivals build them too.
 
 **Free mode** (chosen in the menu) is for trying things out: everything is open, credits never run out, nothing needs waiting and rivals leave you alone until you say otherwise. Take whole worlds with a click, call meteor showers and solar flares, and speed the match up to 4x.
 
@@ -52,7 +53,7 @@ Nothing to install. Download the files and double-click `index.html`.
 - [x] 0.6.0: buildings, ships and missiles drawn as real structures; every level changes how a building looks; lasers charge up and sweep
 - [x] 0.7.0: ship battles with shells that fly, ships that circle their foe, smoke and fire, wrecks and salvage
 - [x] 0.8.0: planets and moons in slow orbits
-- [ ] Star Base: a small base of your own in open space
+- [x] 0.9.0: Star Bases, which unfold in open space and grow through five levels
 - [ ] A fast replay of the whole match at the end
 - [ ] A second map: a nearby star system
 
@@ -69,10 +70,12 @@ Plain JavaScript, HTML and CSS. No libraries and no build step.
 | `js/orbit.js` | Slow orbits, and the camera that stays with a moving world |
 | `js/battle.js` | Shells, how ships fight, wrecks and salvage |
 | `js/arsenal.js` | The tools that open later, and disasters |
+| `js/base.js` | Star Bases: founding, levels, shield, turrets and the great gun |
 | `js/render.js` | Drawing space, planets and territories |
 | `js/draw.js`, `js/drawarms.js` | Drawing roads, fleets and weapons |
 | `js/drawbuild.js` | Buildings, ships and missiles, and the life in them: smoke, lamps, hatches, flames |
 | `js/drawbattle.js` | How battles look: shells, hits, burning hulls, ships breaking apart |
+| `js/drawbase.js` | How a Star Base looks: its ship, the unfolding, every level and its wreck |
 | `js/laser.js` | Laser beams |
 | `js/atlas.js` | Where each picture lies in `img/` (made by `tools/make.js`) |
 | `js/fx.js` | Particles, explosions, trails and camera movement |
@@ -84,7 +87,7 @@ Plain JavaScript, HTML and CSS. No libraries and no build step.
 | `tools/bake-art.js` | Turns flat planet maps into the pixel art in `img/` (not needed to play) |
 | `tools/make.js` | Renders the buildings, ships and missiles (not needed to play) |
 | `tools/scene.js` | The small 3D renderer behind it |
-| `tools/buildings.js`, `tools/sites.js`, `tools/ships.js` | The 3D models, written as code |
+| `tools/buildings.js`, `tools/sites.js`, `tools/ships.js`, `tools/base.js` | The 3D models, written as code |
 
 The troop and territory rules follow the open-source browser game [OpenFront](https://github.com/openfrontio/OpenFrontIO). The code here is our own.
 
@@ -94,7 +97,7 @@ To change how a building or ship looks, edit its model in `tools/` and run `node
 
 - **Buildings, ships and missiles:** our own models, rendered by the code in `tools/`.
 - **Planet maps:** [Solar System Scope](https://www.solarsystemscope.com/textures/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources). They were projected onto discs, recoloured, shaded and reduced to pixel art. Where a world has no complete map, such as Titan, Triton, Titania, Miranda and Vesta, another world's map stands in for all or part of it.
-- **Icons:** [game-icons.net](https://game-icons.net) by Lorc, Delapouite, Skoll and sbed, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Their backgrounds were removed.
+- **Icons:** [game-icons.net](https://game-icons.net) by Lorc, Delapouite, Skoll and sbed, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Their backgrounds were removed. The Star Base icon is our own.
 - **Sounds:** [Kenney](https://kenney.nl) (Sci-Fi Sounds, Interface Sounds and Music Jingles), CC0.
 - **Music:** "Observing The Star" and "Galactic Temple" by yd, and "Battle Theme A" by cynicmusic, from [OpenGameArt](https://opengameart.org), CC0.
 - **Font:** [Rubik](https://github.com/googlefonts/rubik), SIL Open Font License (see `css/fonts/OFL.txt`).
