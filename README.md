@@ -4,7 +4,7 @@ A pixel-art strategy game about conquering the solar system, playable in the bro
 
 The game is playable in English and Turkish. You play solo against bots.
 
-> Work in progress. Current version: **0.7.0** (ship battles with real shells, burning hulls, ships that break apart, and wrecks worth collecting)
+> Work in progress. Current version: **0.8.0** (planets circle the sun and moons circle their planets, with everything on and around them)
 
 ## How to play
 
@@ -21,6 +21,7 @@ Nothing to install. Download the files and double-click `index.html`.
 9. Grow: shields, lasers, a Dyson sphere, a super destroyer, black holes and the planet destroyer open one by one as you take more land.
 10. Make alliances with empires, or break them.
 11. Click one of your buildings to see what it does, what the next level adds, and to upgrade or demolish it.
+12. The worlds circle slowly. Neighbours drift closer and apart, which changes what is near and what a laser can reach. Prefer a still map? Switch it off in the menu.
 
 **Free mode** (chosen in the menu) is for trying things out: everything is open, credits never run out, nothing needs waiting and rivals leave you alone until you say otherwise. Take whole worlds with a click, call meteor showers and solar flares, and speed the match up to 4x.
 
@@ -50,7 +51,7 @@ Nothing to install. Download the files and double-click `index.html`.
 - [x] 0.5.1: black holes in open space, missiles that look and sound different, news strips for wars and alliances, battle music
 - [x] 0.6.0: buildings, ships and missiles drawn as real structures; every level changes how a building looks; lasers charge up and sweep
 - [x] 0.7.0: ship battles with shells that fly, ships that circle their foe, smoke and fire, wrecks and salvage
-- [ ] Orbiting planets, as an option
+- [x] 0.8.0: planets and moons in slow orbits, which can be switched off in the menu or during a match
 - [ ] Star Base: a small base of your own in open space
 - [ ] A fast replay of the whole match at the end
 - [ ] A second map: a nearby star system
@@ -65,6 +66,7 @@ Plain JavaScript, HTML and CSS. No libraries and no build step.
 | `js/game.js` | Troops, attacks, dropships and the bots |
 | `js/build.js` | Structures, convoys, trade and alliances |
 | `js/fleet.js` | Warships and missiles |
+| `js/orbit.js` | Slow orbits, and the camera that stays with a moving world |
 | `js/battle.js` | Shells, how ships fight, wrecks and salvage |
 | `js/arsenal.js` | The tools that open later, and disasters |
 | `js/render.js` | Drawing space, planets and territories |

@@ -1,7 +1,7 @@
 'use strict';
 window.UG = window.UG || {};
 (function (UG) {
-  UG.VERSION = '0.7.0';
+  UG.VERSION = '0.8.0';
 
   // Deterministic RNG (mulberry32). State is a single int, easy to save.
   class RNG {
