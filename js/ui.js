@@ -63,8 +63,6 @@
         </div>
         <label>${t('mode')}</label>
         <div class="seg"><button data-act="mode" data-v="" class="${o.free ? '' : 'on'}">${t('m_normal')}</button><button data-act="mode" data-v="1" class="${o.free ? 'on free' : ''}">${t('m_free')}</button></div>
-        <label>${t('orbits')}</label>
-        <div class="seg"><button data-act="orbit" data-v="1" class="${o.orbit ? 'on' : ''}">${t('o_on')}</button><button data-act="orbit" data-v="" class="${o.orbit ? '' : 'on'}">${t('o_off')}</button></div>
         <label>${t('difficulty')}</label>
         <div class="seg">${ds.map(k => `<button data-act="diff" data-v="${k}" class="${o.difficulty === k ? 'on' : ''}">${t(k)}</button>`).join('')}</div>
         <p class="desc">${t(o.free ? 'm_free_d' : o.difficulty + '_d')}</p>
@@ -535,8 +533,7 @@
   UI.pauseMenu = function () {
     app.modal = 'pause';
     UI.modal(`<div class="panel mbox"><h3>${t('paused')}</h3>
-      <div class="mbtns"><button class="main" data-act="modal-close">${t('resume')}</button><button data-act="again">${t('restart')}</button><button data-act="title">${t('to_title')}</button></div>
-      <label>${t('orbits')}</label><div class="seg"><button data-act="orbit" data-v="1" class="${app.opts.orbit ? 'on' : ''}">${t('o_on')}</button><button data-act="orbit" data-v="" class="${app.opts.orbit ? '' : 'on'}">${t('o_off')}</button></div></div>`);
+      <div class="mbtns"><button class="main" data-act="modal-close">${t('resume')}</button><button data-act="again">${t('restart')}</button><button data-act="title">${t('to_title')}</button></div></div>`);
   };
   UI.over = function (kind, id) {
     const g = app.game, p = g.players[id], lead = g.players[g.leader];

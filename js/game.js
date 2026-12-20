@@ -91,7 +91,7 @@
       this.initBuild();
       this.initFleet();
       this.initArsenal();
-      this.initOrbit(opt.orbit);
+      this.initOrbit();
       this.spawnAI();
     }
 

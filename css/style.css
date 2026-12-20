@@ -208,8 +208,7 @@ button:active, .slot[data-act]:active { transform: scale(0.93); }
 .title span { display: block; background: linear-gradient(180deg, #fff3bf 8%, #ffc23d 42%, #ff7a1a 72%, #d8410f); -webkit-background-clip: text; background-clip: text; color: transparent; }
 #menu .menu-panel { width: 360px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
 .ph { font-weight: 800; letter-spacing: 1px; font-size: 14px; color: #ffc94d; }
-#menu label, .mbox label { font-size: 11px; font-weight: 700; color: #8f98bd; letter-spacing: 0.5px; margin-top: 4px; }
-.mbox label { display: block; margin: 16px 0 6px; }
+#menu label { font-size: 11px; font-weight: 700; color: #8f98bd; letter-spacing: 0.5px; margin-top: 4px; }
 #menu input { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(130, 150, 220, 0.3); background: #0b0f1f; color: #fff; user-select: text; }
 .maps { display: flex; gap: 6px; }
 .mapc { flex: 1; padding: 8px 10px; border-radius: 9px; background: #161c36; border: 1px solid transparent; }

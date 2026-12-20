@@ -16,9 +16,8 @@
   };
 
   Object.assign(UG.Game.prototype, {
-    initOrbit(on) {
+    initOrbit() {
       const S = this.sys;
-      this.orbits = !!on;
       this.orbT = this.orbAt = this.seenT = 0;
       this.tc = this.ts = 0;
       for (const w of S.worlds) {
@@ -74,10 +73,9 @@
       const f = this.flow(o[a], o[b], o[key]);
       o[a] += f[0]; o[b] += f[1];
     },
-    // One tick of orbiting. Ships are carried too, so that flying feels the same whether the worlds move or not.
+    // One tick of orbiting. Ships are carried too, so that they fly as if the worlds stood still.
     stepOrbit() {
       this.orbitTo(this.orbT);
-      if (!this.orbits) return;
       this.orbitTo(++this.orbT);
       const W = this.sys.worlds, look = (o, i) => (this.tick + (o.id || i)) % 8 === 0;
       for (const l of [this.ships, this.traders, this.fleet, this.miners, this.shells, this.wrecks]) l.forEach((o, i) => {
@@ -94,7 +92,7 @@
     // Called before every picture: the worlds glide between two ticks, and the camera stays with the world it looks at.
     // Seen from far away the map stands still and the planets move over it. Returns how far the camera was carried.
     follow(g) {
-      g.orbitTo(g.orbits && g.tick ? g.orbT - 1 + this.alpha : g.orbT);
+      g.orbitTo(g.tick ? g.orbT - 1 + this.alpha : 0);
       if (g.orbAt === g.seenT) return null;
       g.turned(g.seenT, g.orbAt);
       g.seenT = g.orbAt;

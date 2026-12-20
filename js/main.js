@@ -5,7 +5,7 @@
   const UI = UG.UI, t = UG.t;
   const app = UG.app = {
     game: null, ren: null, mode: 'menu', pct: 0.25, paused: false, modal: null,
-    opts: { difficulty: UG.store.get('solarsiege.diff') || 'standard', name: UG.store.get('solarsiege.name') || '', free: UG.store.get('solarsiege.free') === '1', orbit: UG.store.get('solarsiege.orbit') !== '0' },
+    opts: { difficulty: UG.store.get('solarsiege.diff') || 'standard', name: UG.store.get('solarsiege.name') || '', free: UG.store.get('solarsiege.free') === '1' },
     speed: 1, card: null, cardSure: false,
     deployAt: 0, contactsW: null, rim: 0, infoId: 0, boardOpen: false, ringTile: -1, mouse: null, wasProt: false, tool: null, slotHover: null
   };
@@ -44,8 +44,7 @@
     UG.store.set('solarsiege.name', app.opts.name);
     UG.store.set('solarsiege.diff', app.opts.difficulty);
     UG.store.set('solarsiege.free', app.opts.free ? '1' : '0');
-    UG.store.set('solarsiege.orbit', app.opts.orbit ? '1' : '0');
-    app.game = new UG.Game({ system: sys, difficulty: app.opts.difficulty, free: app.opts.free, orbit: app.opts.orbit, seed: (Date.now() % 1000000007) | 0 });
+    app.game = new UG.Game({ system: sys, difficulty: app.opts.difficulty, free: app.opts.free, seed: (Date.now() % 1000000007) | 0 });
     app.ren.setGame(app.game);
     app.ren.labels = true;
     app.ren.marker = -1;
@@ -398,11 +397,6 @@
     const act0 = el.dataset.act, v = el.dataset.v, id = +el.dataset.id;
     const g = app.game;
     switch (act0) {
-      case 'orbit': {
-        app.opts.orbit = !!v;
-        if (app.mode === 'game') { app.game.orbits = app.opts.orbit; UG.store.set('solarsiege.orbit', v ? '1' : '0'); UI.pauseMenu(); } else { const inp = $('pname'); if (inp) app.opts.name = inp.value; UI.menu(); }
-        break;
-      }
       case 'diff': case 'mode': { const inp = $('pname'); if (inp) app.opts.name = inp.value; if (act0 === 'diff') app.opts.difficulty = v; else app.opts.free = !!v; UI.menu(); break; }
       case 'card-close': UI.closeCard(); break;
       case 'card-up': {
