@@ -307,3 +307,7 @@ body.two { --bar: 224px; } body.two #bottombar .bb.slots { flex-wrap: wrap; just
   #rank { top: 84px; } #board { top: 124px; } #toasts { width: 56vw; }
   #news { min-width: 0; width: max-content; max-width: 96vw; top: 130px; white-space: normal; gap: 8px; padding: 10px 24px; } #news b { font-size: 16px; } #news .disc { width: 28px; height: 28px; } #news .clash .ic { width: 24px; height: 24px; }
 }
+/* what each level of the Star Base brings */
+.ladder { margin-top: 8px; display: grid; gap: 4px; font-size: 12px; line-height: 1.3; color: #7b86ad; }
+.ladder div { display: flex; gap: 7px; align-items: flex-start; } .ladder i { flex: 0 0 16px; height: 16px; border-radius: 4px; background: #252d52; font-style: normal; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.ladder b { color: #a9b3d6; } .ladder .on { color: #b9c2e2; } .ladder .on b { color: #fff; } .ladder .on i { background: #2aa65c; color: #fff; } .ladder .next b { color: #ffd45e; } .ladder .next i { background: #ffc94d; color: #2a2108; }

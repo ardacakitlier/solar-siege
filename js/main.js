@@ -76,10 +76,11 @@
 
   function scan() {
     const g = app.game, h = g.players[g.human];
-    if (!h || !h.alive) { app.contactsW = null; app.rim = 0; return; }
+    if (!h || !h.alive) { app.contactsW = null; app.rim = app.port = 0; return; }
     const c = g.contacts(h.id, true);
     app.contactsW = c.mw;
     app.rim = c.rim;
+    app.port = c.rim || g.baseOf(h, 1); // dropships can start from here
   }
 
   // ---------- the loop ----------
@@ -229,6 +230,8 @@
     const [cx, cy] = app.ren.toSpace(x, y), reach = Math.max(3.5, 16 / app.ren.cam.z);
     let b = null, bd = reach;
     for (const s of g.players[g.human].own) { const d = Math.hypot(s.x - cx, s.y - cy); if (d < bd) { bd = d; b = s; } }
+    const own = !b && g.baseOf(g.players[g.human]);
+    if (own && Math.hypot(own.x - cx, own.y - cy) < Math.max(16, 22 / app.ren.cam.z)) b = own;
     if (b) { UG.Snd.play('click'); UI.openCard(b); return; }
     UI.closeCard();
     if (tt >= 0) act(tt, 'auto');
@@ -246,6 +249,9 @@
     if (app.mode !== 'game' || g.phase !== 'play' || !h || !h.alive || app.modal) return;
     const why = UI.blocked(key);
     if (why && !(app.tool && app.tool.key === key)) { UG.Snd.play('error'); UI.toast(t('s_' + key) + ': ' + t('w_' + why), 'info'); return; }
+    // the base in the making: show it and its card
+    const own = key === 'base' && g.baseOf(h);
+    if (own && own.level < 5) { UG.Snd.play('click'); setTool(null); app.ren.glideTo(own.x, own.y, Math.max(app.ren.cam.z, 1.6)); UI.openCard(own); return; }
     if (key === 'reinforce') { if (typeof g.reinforce(h.id) === 'object') UG.Snd.play('attack'); UI.hud(); return; }
     UG.Snd.play(app.tool && app.tool.key === key ? 'cancel' : 'tool');
     setTool(key);
@@ -262,6 +268,7 @@
     } else if (o.type === 'gun') { if (tt < 0) return; r = g.fireLaser(g.human, o.key, tt); }
     else if (o.type === 'orbit') { if (tt < 0) return; r = g.buildSpace(g.human, 'orbital', g.sys.worldOf[tt]); }
     else if (o.type === 'claim') { if (tt < 0) return; const w = g.sys.worldOf[tt]; g.giveWorld(w); scan(); UI.toast(t('fr_got', { w: UG.wname(g.sys.worlds[w]) }), 'good'); r = g; }
+    else if (o.type === 'spot') r = g.buildBase(g.human, sx, sy);
     else if (o.type === 'sun') { if (Math.hypot(sx, sy) > UG.SUN_R + 60) return; r = g.buildSpace(g.human, 'dyson', 0); }
     else if (o.type === 'doom') {
       if (tt < 0) return;
@@ -400,7 +407,7 @@
       case 'diff': case 'mode': { const inp = $('pname'); if (inp) app.opts.name = inp.value; if (act0 === 'diff') app.opts.difficulty = v; else app.opts.free = !!v; UI.menu(); break; }
       case 'card-close': UI.closeCard(); break;
       case 'card-up': {
-        const s = app.card, h = g.players[g.human], why = g.canRaise(s), r = why || g.build(h.id, s.key, s.t);
+        const s = app.card, h = g.players[g.human], why = g.canRaise(s), r = why || (s.key === 'base' ? g.raiseBase(h.id) : g.build(h.id, s.key, s.t));
         if (typeof r === 'string') { UG.Snd.play('error'); UI.toast(t('w_' + r), 'info'); } else UG.Snd.play('build');
         app.cardSure = false; UI.hud(); break;
       }

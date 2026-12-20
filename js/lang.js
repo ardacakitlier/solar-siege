@@ -87,6 +87,12 @@
       play_again: 'TEKRAR OYNA', keep_watching: 'İzlemeye devam et', to_title: 'Ana menü', resume: 'Devam et', restart: 'Yeniden başla',
       board: 'SIRALAMA', info_worlds: 'Dünyalar', close: 'Kapat',
       help_t: 'NASIL OYNANIR',
+      s_base: 'Star Base', d_base: 'Boş uzayda büyüyen kendi üssün. Bir gemi seçtiğin yere uçar ve orada açılır. Her seviyede yeni bir parçası gelir. Sadece bir tane olabilir, ele geçirilemez ama yok edilebilir.', w_base_spot: 'Buraya sığmaz. Boş uzayda, dünyalardan biraz uzak bir yer seç', b_spot: 'Üssün duracağı yere tıkla',
+      b_open: 'Üssünü görmek ve yükseltmek için tıkla', lv_short: 'Sv {n}', l_hull: 'Gövde', bl_1: 'Çekirdek',
+      bl_1d: 'Dropship\'ler buradan kalkar, gemiler burada onarılır', bl_2: 'Taretler', bl_2d: 'Yaklaşan düşman gemilerini vurur', bl_3: 'Tersane',
+      bl_3d: 'Gemilerin buradan çıkar, +4 gemi hakkı', bl_4: 'Kalkan', bl_4d: 'Üssü ve yanındaki gemileri korur', bl_5: 'Dev top',
+      bl_5d: 'Yakındaki dünyalara ve gemilere ateş eder', e_baseUp: 'Star Base seviye {n}: {b} hazır.', e_baseHit: 'Star Base\'in saldırı altında!', e_lostBase: 'Star Base\'in yok edildi ({x}).',
+      e_sankBase: '{x} adlı düşmanın Star Base\'ini yok ettin!', e_baseSeen: '{x} bir Star Base kuruyor.',
       help: [
         'Boş bir toprağa tıklayıp üssünü kur. Kısa bir koruma süren var.',
         'Askerlerin kendiliğinden artar ama tavana yaklaştıkça yavaşlar. Boşta bekletme, kullan.',
@@ -99,6 +105,7 @@
         'Sağ tık: saldır, Dropship, filo, ittifak ve bilgi menüsü.',
         'Fare tekerleği yakınlaştırır, sürükleyince harita kayar. Boşluk: duraklat. H: üssüne dön.',
         'Büyüdükçe alt çubukta yeni yapılar, gemiler ve silahlar açılır. Sıradakini kilitli düğmede görürsün.',
+        'Boş uzaya bir Star Base kur: Dropship\'ler oradan da kalkar. Üstüne tıklayıp 5 seviyeye kadar büyüt.',
         'Gezegenler yavaşça döner, komşuların uzaklaşıp yaklaşır.',
         'Dünyaların %80\'ini alan kazanır.'
       ]
@@ -188,6 +195,12 @@
       play_again: 'PLAY AGAIN', keep_watching: 'Keep watching', to_title: 'Main menu', resume: 'Resume', restart: 'Restart',
       board: 'LEADERBOARD', info_worlds: 'Worlds', close: 'Close',
       help_t: 'HOW TO PLAY',
+      s_base: 'Star Base', d_base: 'Your own base that grows in open space. A ship flies to the spot you choose and unfolds there. Every level adds a new part. You can only have one. It cannot be captured, but it can be destroyed.', w_base_spot: 'It does not fit here. Choose a spot in open space, a little away from the worlds', b_spot: 'Click where the base should stand',
+      b_open: 'Click to see your base and upgrade it', lv_short: 'Lv {n}', l_hull: 'Hull', bl_1: 'Core',
+      bl_1d: 'Dropships start here and ships are repaired', bl_2: 'Turrets', bl_2d: 'Shoot at enemy ships that come close', bl_3: 'Shipyard',
+      bl_3d: 'Your ships start here, +4 ship slots', bl_4: 'Shield', bl_4d: 'Protects the base and ships beside it', bl_5: 'Great gun',
+      bl_5d: 'Fires at worlds and ships nearby', e_baseUp: 'Star Base level {n}: {b} ready.', e_baseHit: 'Your Star Base is under attack!', e_lostBase: 'Your Star Base was destroyed ({x}).',
+      e_sankBase: 'You destroyed the Star Base of {x}!', e_baseSeen: '{x} is building a Star Base.',
       help: [
         'Click any unclaimed territory to place your base. You get a short protection time.',
         'Your troops grow on their own, but slower near the cap. Do not let them sit idle.',
@@ -200,6 +213,7 @@
         'Right-click: attack, dropship, fleet, alliance and info.',
         'Mouse wheel zooms, dragging moves the map. Space: pause. H: back to your base.',
         'As you grow, new structures, ships and weapons open in the bar. The locked button shows what is next.',
+        'Build a Star Base in open space: dropships can start from it too. Click it to grow it through 5 levels.',
         'The planets circle slowly, so neighbours drift closer and apart.',
         'The first to hold 80% of the worlds wins.'
       ]
