@@ -195,4 +195,4 @@ const FLY = {
   hydrogen: { make: hydrogen, box: circle(16, 9), dirs: 32, len: 26, eng: [[-12.4, 0, 4, 2.7]], tip: [14, 0, 4], sheet: 'small' },
   convoy: { make: convoy, box: { w: 16, h: 14, ax: 8, ay: 9 }, dirs: 4, n: 3, len: 8, eng: [], ground: true, sheet: 'small' }
 };
-module.exports = { FLY };
+module.exports = { FLY, bits: { both, side, plates, engine, turret } };

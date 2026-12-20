@@ -233,3 +233,4 @@ function freighter(load, a) {
 module.exports = { factory, silo, laser, freighter, TUBES, kit: { TAU, mod, pick, ribs, sheets, walls, stripes, rings, slabs, truck, container, BOXES, lampPost, acUnit, tank, chimney, heap, fence, yard, road } };
 Object.assign(module.exports, require('./sites.js'));
 Object.assign(module.exports, require('./ships.js'));
+Object.assign(module.exports.FLY, require('./base.js').FLY);
