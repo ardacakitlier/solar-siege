@@ -91,6 +91,7 @@
       this.initBuild();
       this.initFleet();
       this.initArsenal();
+      this.initBase();
       this.initOrbit();
       this.spawnAI();
     }
@@ -419,10 +420,12 @@
       troops = Math.min(troops, p.troops);
       if (troops < 50) return 'few';
       const dest = this.landingSpot(target), [dx, dy] = UG.tileXY(S, dest);
-      const src = this.launchSpot(from, dx, dy);
-      if (src < 0) return 'rim';
+      const src = this.launchSpot(from, dx, dy), base = this.baseOf(p, 1);
+      if (src < 0 && !base) return 'rim';
       p.troops -= troops;
-      const [sx, sy] = UG.tileXY(S, src);
+      // from the edge of the own land, or from the Star Base when that is closer
+      let [sx, sy] = src < 0 ? [base.x, base.y] : UG.tileXY(S, src);
+      if (base && Math.hypot(base.x - dx, base.y - dy) < Math.hypot(sx - dx, sy - dy)) { sx = base.x; sy = base.y; }
       const s = { id: this.nextId++, from, troops, x: sx, y: sy, dest, tx: dx, ty: dy, to: this.owner[dest], dead: false };
       this.ships.push(s);
       if (s.to && s.to === this.human) this.events.push({ k: 'shipIncoming', x: p.name });
@@ -498,7 +501,7 @@
         this.launchAttack(p.id, best, p.troops * pct);
         return;
       }
-      if (rim && this.rng.next() < 0.25 * d.aggro) this.aiShip(p, pct);
+      if ((rim || this.baseOf(p, 1)) && this.rng.next() < 0.25 * d.aggro) this.aiShip(p, pct);
     }
     aiShip(p, pct) {
       if (this.shipsOf(p.id)) return;
@@ -536,6 +539,7 @@
       if (this.free && this.human && this.players[this.human].alive) { const h = this.players[this.human]; h.credits = 1e9; h.peak = 1; }
       this.stepBuild();
       this.stepFleet();
+      this.stepBases();
       this.stepShells();
       this.stepWrecks();
       this.stepMissiles();

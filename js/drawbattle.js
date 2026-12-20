@@ -7,10 +7,11 @@
   const GUN = {
     starship: { bolt: [[4.6, 10.2, 3.1], [4.6, -10.2, 3.1]] }, drone: { pulse: [[2, 4.3, 2.4], [2, -4.3, 2.4]] },
     destroyer: { shell: [[8.5, 0, 8], [-1, 4.1, 6], [3.5, 0, 8], [-1, -4.1, 6], [-13, 0, 8]] },
-    superd: { shell: [[17, 6.6, 8], [0, 8, 9], [-9, 10, 9], [17, -6.6, 8], [0, -8, 9], [-9, -10, 9]], main: [[28.5, 0, 4]] }
+    superd: { shell: [[17, 6.6, 8], [0, 8, 9], [-9, 10, 9], [17, -6.6, 8], [0, -8, 9], [-9, -10, 9]], main: [[28.5, 0, 4]] },
+    base: { shell: [[17.4, 14.6, 8], [22.6, -7, 8], [-17.4, 14.6, 8], [-22.6, -7, 8]] }
   };
   // into how many pieces each ship breaks
-  const PIECES = { starship: 2, barge: 3, destroyer: 3, superd: 4, pdest: 4, cargo: 3, drop: 2, miner: 2, hub: 3 };
+  const PIECES = { starship: 2, barge: 3, destroyer: 3, superd: 4, pdest: 4, cargo: 3, drop: 2, miner: 2, hub: 3, base: 5, ark: 3 };
   const lenOf = key => UG.ATLAS.at.fly[key].len;
 
   Object.assign(UG.Renderer.prototype, {
@@ -34,7 +35,7 @@
           // out of the muzzle, towards a spot on the hull
           const key = q.o.key && UG.ATLAS.at.fly[q.o.key] ? q.o.key : 'starship', L = lenOf(key) * this.shipK(key, z, q.o.owner === g.human) / z, b = q.o.va == null ? q.o.a || 0 : q.o.va, w = rand(-0.34, 0.34);
           const list = (GUN[s.key] || GUN.starship)[q.k] || [[0, 0, 3]], at = this.flySpot(s.va == null ? s.a : s.va, this.shipK(s.key, z, s.owner === g.human), list[q.i % list.length]);
-          q.from = [at[0] / z, at[1] / z]; q.to = [Math.cos(b) * L * w, Math.sin(b) * L * w - L * 0.06];
+          q.from = s.key === 'base' && q.k === 'main' && s.muz ? [s.muz[0] - s.x, s.muz[1] - s.y] : [at[0] / z, at[1] / z]; q.to = [Math.cos(b) * L * w, Math.sin(b) * L * w - L * 0.06];
           const big = q.k === 'main', hot = q.k === 'shell' || big;
           this.flare(ax + q.from[0], ay + q.from[1], (big ? 26 : hot ? 11 : 7) * u, hot ? '255,200,120' : g.players[q.owner].rgb.join(','), big ? 320 : 110);
           if (hot) this.burst(ax + q.from[0], ay + q.from[1], big ? 10 : 2, { v: 0.02 * u, life: 600, s: (big ? 2.2 : 1.1) * u, grow: 0.002 * u, c: ['#c9c6cc', '#8f8c96'], a: 0.4, drag: 0.004 });
@@ -163,7 +164,7 @@
         return;
       }
       if (!w.parts) {
-        w.parts = this.breakUp(w, color);
+        w.parts = w.key === 'base' ? this.breakBase(w, color) : this.breakUp(w, color);
         if (T < 1.5) {
           this.flare(ax, ay, F * u * 1.5, '255,190,110', 420); this.flare(ax, ay, F * u * 1.5, '255,215,170', 620, true);
           this.burst(ax, ay, Math.round(8 + F * 0.5), { v: 0.09 * u, life: 1900, s: 0.9 * u, c: [color, '#c9ccd2', '#6d7178', '#33353b'], drag: 0.0016 });

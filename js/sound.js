@@ -174,7 +174,7 @@
     for (const q of g.zaps) {
       const age = g.tick - q.t0, v = Math.max(q.by === g.human ? 0.35 : 0, near(ren, q.tx, q.ty), near(ren, q.gun.x, q.gun.y) * 0.8);
       if (!q.snd) { q.snd = 1; Snd.play('gather', v); }
-      if (q.snd === 1 && age >= UG.ZAP.charge) { q.snd = 2; Snd.play(q.key === 'orbital' ? 'orbital' : 'zap', v); }
+      if (q.snd === 1 && age >= UG.ZAP.charge) { q.snd = 2; Snd.play(q.key === 'laser' ? 'zap' : 'orbital', v); }
     }
     for (const h of g.holes) if (!h.snd) { h.snd = true; const v = Math.max(0.3, near(ren, h.x, h.y)); Snd.play('hole', v); }
     for (const m of g.missiles) if (!m.snd) { m.snd = true; const l = { atomic: 'launchA', hydrogen: 'launchH', blackhole: 'launchB' }[m.key]; if (l) Snd.play(l, Math.max(m.owner === g.human ? 0.35 : 0, near(ren, m.x, m.y) * (m.owner === g.human ? 1 : 0.6))); }

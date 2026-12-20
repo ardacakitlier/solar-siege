@@ -157,7 +157,7 @@
     // The match moves ten times a second; pictures glide between the last two positions.
     keep() {
       const g = this.game;
-      for (const l of [g.ships, g.traders, g.fleet, g.missiles, g.convoys, g.miners, g.doom, g.rocks, g.shells, g.wrecks]) for (const s of l) { s.ox = s.x; s.oy = s.y; }
+      for (const l of [g.ships, g.traders, g.fleet, g.bases, g.missiles, g.convoys, g.miners, g.doom, g.rocks, g.shells, g.wrecks]) for (const s of l) { s.ox = s.x; s.oy = s.y; }
     }
     at(s) { const a = this.alpha; return s.ox == null ? [s.x, s.y] : [s.ox + (s.x - s.ox) * a, s.oy + (s.y - s.oy) * a]; }
 

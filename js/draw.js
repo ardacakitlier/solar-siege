@@ -160,6 +160,7 @@
       }
       // wrecks, then the warships
       for (const w of g.wrecks) this.drawWreck(w, ox, oy, z, now, seen);
+      this.drawBases(ox, oy, z, now, seen);
       for (const s of g.fleet) {
         if (s.dead) continue;
         const [ax, ay] = this.at(s), x = ox + ax * z, y = oy + ay * z, mine = s.owner === me, sel = this.selected && this.selected.has(s.id);

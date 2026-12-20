@@ -12,9 +12,9 @@
   };
   // a wreck pays this share of what the ship costs at first
   UG.SALVAGE = 0.2;
-  const PICK = 13, LOOK = 110, BOOM = { drone: 5, starship: 10, barge: 12, destroyer: 15, superd: 24, pdest: 30, hub: 30, cargo: 8, drop: 7, miner: 6 };
+  const PICK = 13, LOOK = 110, BOOM = { drone: 5, starship: 10, barge: 12, destroyer: 15, superd: 24, pdest: 30, hub: 30, base: 34, ark: 18, cargo: 8, drop: 7, miner: 6 };
   // the big ones burn for a moment before they break apart
-  const FUSE = { destroyer: 6, superd: 12, pdest: 14, hub: 8 };
+  const FUSE = { destroyer: 6, superd: 12, pdest: 14, hub: 8, base: 18, ark: 8 };
 
   Object.assign(UG.Game.prototype, {
     initBattle() { this.shells = []; this.hits = []; this.wrecks = []; },
@@ -32,7 +32,7 @@
       return ring(40 + wide + 11 * Math.sin(this.tick * 0.06 + s.id), 0.5, s.key === 'drone' ? 0.8 : 0.65);
     },
     shoot(s, f) {
-      const G = UG.GUNS[s.key];
+      const G = UG.GUNS[s.key === 'base' && s.level > 4 ? 'base5' : s.key];
       if (!G) return;
       if (!s.guns) s.guns = G.map((q, i) => this.tick + (s.id * 3 + i * 7) % 10);
       G.forEach((q, i) => {
@@ -56,8 +56,8 @@
     // A shell arrives.
     strike(q) {
       const o = q.o, s = q.by, p = this.players[q.owner], me = this.human;
-      // a shield barge of the target's side softens the hit
-      const cover = q.kind === 'war' && o.key !== 'barge' && this.fleet.some(b => !b.dead && b.key === 'barge' && (b.owner === o.owner || this.allied(b.owner, o.owner)) && dist(b, o) < UG.BARGE_RANGE);
+      // a shield of the target's side softens the hit
+      const cover = q.kind === 'war' && (o.shield > 0 || (o.key !== 'barge' && this.covered(o)));
       this.hits.push({ x: o.x, y: o.y, o, q, cover, t: this.tick });
       if (q.kind === 'trade') {
         this.sink(o, q);
@@ -73,23 +73,25 @@
         if (o.from === me) this.events.push({ k: 'lostDrop', x: p.name });
         return;
       }
-      o.hull -= q.dmg * (cover ? 0.7 : 1);
+      const dmg = q.dmg * (cover ? 0.7 : 1);
+      o.hull -= o.key === 'base' ? this.soak(o, dmg) : dmg;
       if (o.hull > 0) return;
       this.sink(o, q);
       this.kill(s);
       if (o.key === 'drone') return;
+      if (o.key === 'base') { if (q.owner === me || o.owner === me) this.events.push({ k: o.owner === me ? 'lostBase' : 'sankBase', x: o.owner === me ? p.name : this.players[o.owner].name }); return; }
       if (q.owner === me) this.events.push({ k: 'sank', s: o.key, x: this.players[o.owner].name });
       if (o.owner === me) this.events.push({ k: 'lostShip', s: o.key, x: p.name });
     },
     // The end of a ship: an explosion and a wreck. q: the shell that did it, if any.
     sink(o, q) {
       o.dead = true;
-      const key = o.key === 'dyson' ? 'hub' : o.key || (o.home ? 'miner' : o.from && o.troops ? 'drop' : 'cargo'), u = UG.UNIT[key] || (key === 'pdest' ? UG.SPACE.pdest : null), fuse = FUSE[key] || 0;
+      const key = o.key === 'dyson' ? 'hub' : o.key === 'base' ? (o.level ? 'base' : 'ark') : o.key || (o.home ? 'miner' : o.from && o.troops ? 'drop' : 'cargo'), u = UG.UNIT[key] || (key === 'pdest' ? UG.SPACE.pdest : null), fuse = FUSE[key] || 0;
       this.booms.push({ x: o.x, y: o.y, r: BOOM[key] || 10, t: this.tick + fuse, key: 'ship' });
       if (key === 'drone') return;
-      const push = q ? Math.atan2(o.y - q.y, o.x - q.x) : 0, v = q ? 0.14 : 0, value = u ? Math.round(u.price[0] * UG.SALVAGE) : 0;
+      const push = q ? Math.atan2(o.y - q.y, o.x - q.x) : 0, v = q ? 0.14 : 0, value = o.paid || u ? Math.round((o.paid || u.price[0]) * UG.SALVAGE) : 0;
       const a = key === 'cargo' ? Math.atan2(o.to.y - o.y, o.to.x - o.x) : key === 'drop' ? Math.atan2(o.ty - o.y, o.tx - o.x) : o.a || 0;
-      this.wrecks.push({ id: this.nextId++, key, n: key === 'cargo' ? o.id % 3 : 0, owner: key === 'drop' ? o.from : o.owner, x: o.x, y: o.y, vx: Math.cos(push) * v + (o.mx || 0) * 0.3, vy: Math.sin(push) * v + (o.my || 0) * 0.3, a, value, t: this.tick, fuse, life: value ? 1200 : 260, got: 0, dead: false });
+      this.wrecks.push({ id: this.nextId++, key, n: key === 'cargo' ? o.id % 3 : key === 'base' ? o.level - 1 : 0, owner: key === 'drop' ? o.from : o.owner, x: o.x, y: o.y, vx: Math.cos(push) * v + (o.mx || 0) * 0.3, vy: Math.sin(push) * v + (o.my || 0) * 0.3, a, value, t: this.tick, fuse, life: value ? 1200 : 260, got: 0, dead: false });
       // old empty hulls go first when there are too many
       if (this.wrecks.length > 70) { const i = this.wrecks.findIndex(w => !w.value); this.wrecks.splice(Math.max(0, i), 1); }
     },

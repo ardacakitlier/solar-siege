@@ -3,7 +3,7 @@
 (function (UG) {
   const K = 1000, M = 1e6;
   // share: the part of all land you must once have held for it to open. The basic ten are always open.
-  UG.UNLOCK = { reinforce: 0.015, shield: 0.025, miner: 0.04, barge: 0.055, laser: 0.07, blackhole: 0.09, superd: 0.11, orbital: 0.13, dyson: 0.16, pdest: 0.2 };
+  UG.UNLOCK = { reinforce: 0.015, shield: 0.025, miner: 0.04, barge: 0.055, laser: 0.07, base: 0.08, blackhole: 0.09, superd: 0.11, orbital: 0.13, dyson: 0.16, pdest: 0.2 };
   UG.UNLOCK_ORDER = Object.keys(UG.UNLOCK);
 
   UG.STRUCT.shield = { price: [M, 2 * M, 3 * M], time: 80, levels: true, max: 3 };
@@ -85,7 +85,7 @@
     // ---------- lasers ----------
     // The human's or a bot's weapon of this kind, if it is built: a turret or a satellite.
     gunOf(p, key) {
-      return key === 'laser' ? p.own.find(s => s.key === 'laser' && s.level) : this.sats.find(s => !s.dead && s.owner === p.id && !s.busy);
+      return key === 'base' ? this.baseOf(p, 5) : key === 'laser' ? p.own.find(s => s.key === 'laser' && s.level) : this.sats.find(s => !s.dead && s.owner === p.id && !s.busy);
     },
     gunWait(p, key) { const g = this.gunOf(p, key); return g ? Math.max(0, (g.ready || 0) - this.tick) : Infinity; },
     fireLaser(pid, key, t) {
@@ -99,7 +99,7 @@
       this.provoke(pid, o);
       g.ready = this.tick + (this.easy(pid) ? 8 : UG.LASER[key].reload);
       // the turret's beam cuts across the target, the satellite's stays on it and widens
-      const spots = key === 'orbital' ? [[0, 0, 5], [0, 0, 7], [0, 0, 9], [0, 0, 10]] : [], a = this.rng.next() * 6.28, bend = (this.rng.next() - 0.5) * 8;
+      const spots = key === 'orbital' ? [[0, 0, 5], [0, 0, 7], [0, 0, 9], [0, 0, 10]] : key === 'base' ? [[0, 0, 6], [0, 0, 10], [0, 0, 13], [0, 0, 15]] : [], a = this.rng.next() * 6.28, bend = (this.rng.next() - 0.5) * 8;
       if (key === 'laser') for (let i = -3; i <= 3; i++) { const u = i * 4.4, v = bend * (i * i / 9 - 0.3) * (i ? 1 : 0); spots.push([Math.cos(a) * u - Math.sin(a) * v, Math.sin(a) * u + Math.cos(a) * v, i ? 3 : 4]); }
       this.zaps.push({ gun: g, key, by: pid, w, tx, ty, t0: this.tick, spots, i: 0 });
       if (o === this.human && pid !== this.human) this.events.push({ k: 'laserHit', x: p.name, s: key });
@@ -289,7 +289,7 @@
           if (!o.out) { o.a = Math.atan2(o.y, o.x); o.d = Math.hypot(o.x, o.y); }
         }
         // the giants are too heavy to drag, so it tears at them instead
-        for (const o of [...this.dysons, ...this.doom]) {
+        for (const o of [...this.dysons, ...this.doom, ...this.bases]) {
           if (o.dead || Math.hypot(h.x - o.x, h.y - o.y) > h.r + 25) continue;
           o.hull -= 320;
           if (o.hull <= 0) { o.dead = true; this.booms.push({ x: o.x, y: o.y, r: 26, t: this.tick }); if (o.owner !== this.human) h.ate++; }
@@ -301,7 +301,7 @@
 
     // ---------- the planet destroyer ----------
     launchDoom(pid, w) {
-      const p = this.players[pid], st = this.stationsOf(p), wd = this.sys.worlds[w];
+      const p = this.players[pid], st = this.portsOf(p, 3), wd = this.sys.worlds[w];
       if (!this.unlocked(p, 'pdest')) return 'locked';
       if (!st.length) return 'need_station';
       if (!this.easy(pid) && this.doom.some(d => !d.dead && d.owner === pid)) return 'one_only';
@@ -424,11 +424,12 @@
         const lead = this.players[this.leader];
         return lead && foes.includes(lead) && r.next() < 0.6 ? lead : r.pick(foes);
       };
-      for (const key of ['laser', 'orbital']) {
+      this.aiBase(p);
+      for (const key of ['laser', 'orbital', 'base']) {
         if (this.gunWait(p, key) || r.next() > 0.12 * d.aggro) continue;
         const q = pick(false);
         if (!q) continue;
-        const near = key === 'laser' ? q.own.filter(s => dist(s, this.gunOf(p, key)) < UG.LASER.laser.range) : q.own;
+        const near = key === 'orbital' ? q.own : q.own.filter(s => dist(s, this.gunOf(p, key)) < UG.LASER[key].range);
         if (near.length && typeof this.fireLaser(p.id, key, r.pick(near).t) === 'object' && q === h) this.nukedHuman = this.tick;
       }
       if (this.tick < this.bigNext) return;

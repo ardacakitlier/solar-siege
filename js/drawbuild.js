@@ -48,6 +48,7 @@
     flySpot(a, k, p) { const b = Math.atan2(Math.sin(a) / SE, Math.cos(a)); return [(p[0] * Math.cos(b) - p[1] * Math.sin(b)) * k, ((p[0] * Math.sin(b) + p[1] * Math.cos(b)) * SE - p[2] * CE) * k]; },
     // Which picture fits heading a: its number, the heading it was made for, and how far it still has to be turned.
     facing(key, a) {
+      if (A.at.fly[key].dirs === 1) return [0, 0.5, 0]; // the Star Base is drawn from one side only
       const n = A.at.fly[key].dirs, b = Math.atan2(Math.sin(a) / SE, Math.cos(a)), i = ((Math.round(b / TAU * n) % n) + n) % n, e = i / n * TAU, t = a - Math.atan2(Math.sin(e) * SE, Math.cos(e));
       return [i, e, Math.atan2(Math.sin(t), Math.cos(t))];
     },
@@ -77,6 +78,7 @@
       if (key === 'drop') return Math.max(UG.clamp(z * 0.5, mine ? 1.2 : 0.8, 2), Math.min(3, z * 0.24));
       if (key === 'pdest') return UG.clamp(z * 1.05, 0.75, 4.2);
       if (key === 'hub') return z * 0.95;
+      if (key === 'base' || key === 'ark') return this.baseK(z, mine) * (key === 'ark' ? 1.25 : 1);
       return this.shipScale(z, mine) * (key === 'miner' ? 0.8 : 1);
     },
 

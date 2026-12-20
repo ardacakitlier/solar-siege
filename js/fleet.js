@@ -18,13 +18,13 @@
     // ---------- warships ----------
     stationsOf(p) { return p.own.filter(s => s.key === 'station' && s.level); },
     // Two ships for every station level, up to a dozen.
-    fleetCap(p) { let n = 0; for (const s of this.stationsOf(p)) n += s.level * 2; return Math.min(UG.FLEET_MAX, n); },
+    fleetCap(p) { let n = 0; for (const s of this.stationsOf(p)) n += s.level * 2; return Math.min(UG.FLEET_MAX, n) + (this.baseOf(p, 3) ? UG.BASE.slots : 0); },
     // Drones belong to their carrier and take no slot.
     fleetOf(id) { return this.fleet.filter(s => !s.dead && s.owner === id && s.key !== 'drone'); },
     nearest(list, x, y) { let b = null, bd = Infinity; for (const s of list) { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; b = s; } } return b; },
     // Buys a ship at the station nearest to (x, y) and sends it there. Returns the ship or an error key.
     buyShip(pid, key, x, y) {
-      const p = this.players[pid], u = UG.UNIT[key], st = this.stationsOf(p);
+      const p = this.players[pid], u = UG.UNIT[key], st = this.portsOf(p, 3);
       if (!this.unlocked(p, key)) return 'locked';
       if (!st.length) return 'need_station';
       if (!this.easy(pid) && this.fleetOf(pid).length >= this.fleetCap(p)) return 'fleet_full';
@@ -42,6 +42,9 @@
         // a loose ring, so they do not sit on top of each other
         const a = i * 2.4, r = i ? 10 + 6 * Math.sqrt(i) : 0;
         s.px = x + Math.cos(a) * r; s.py = y + Math.sin(a) * r;
+        // sent at a Star Base they stop within range, not on top of it
+        const b = this.bases.find(q => !q.dead && q.owner !== s.owner && Math.hypot(q.x - x, q.y - y) < 40);
+        if (b) { const c = Math.atan2(s.y - b.y, s.x - b.x) + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.35; s.px = b.x + Math.cos(c) * 68; s.py = b.y + Math.sin(c) * 68; }
         s.state = 'move'; s.foe = null;
       });
       return list.length;
@@ -72,6 +75,7 @@
       look(this.miners, 'trade', SIGHT * 0.75, 0);
       look(this.dysons, 'war', SIGHT, 20);
       look(this.doom, 'war', SIGHT * 1.5, 120);
+      look(this.bases, 'war', SIGHT, 10);
       return best;
     },
     stepFleet() {
@@ -81,13 +85,13 @@
         const p = this.players[s.owner];
         if (!p.alive) { this.sink(s); continue; }
         let gx = s.px, gy = s.py, pace = 1;
-        if (s.state !== 'back' && s.key !== 'drone' && s.hull < s.max * 0.35 && this.stationsOf(p).length) { s.state = 'back'; s.foe = null; if (s.owner === this.human) this.events.push({ k: 'shipBack', s: s.key }); }
+        if (s.state !== 'back' && s.key !== 'drone' && s.hull < s.max * 0.35 && this.portsOf(p).length) { s.state = 'back'; s.foe = null; if (s.owner === this.human) this.events.push({ k: 'shipBack', s: s.key }); }
         if (s.state === 'back') {
-          const st = this.nearest(this.stationsOf(p), s.x, s.y);
+          const st = this.nearest(this.portsOf(p), s.x, s.y);
           if (!st) s.state = 'move';
           else {
             gx = st.x; gy = st.y;
-            if (dist(s, st) < 8) { s.hull = Math.min(s.max, s.hull + 5 * st.level); if (s.hull >= s.max) s.state = 'move'; }
+            if (dist(s, st) < (st.key === 'base' ? 24 : 8)) { s.hull = Math.min(s.max, s.hull + 5 * st.level); if (s.hull >= s.max) s.state = 'move'; }
           }
         } else {
           if ((tk + s.id) % 5 === 0) s.foe = this.findFoe(s);
@@ -121,6 +125,7 @@
     },
     // Two kills per rank, three ranks at most: more damage and more hull.
     kill(s) {
+      if (!UG.UNIT[s.key]) return;
       if (++s.kills % 2 || s.rank >= 3) return;
       s.rank++;
       s.max = Math.round(UG.UNIT[s.key].hull * (1 + s.rank * 0.2));
@@ -254,6 +259,8 @@
       // a planet destroyer on its way, or a rival's Dyson sphere, is worth a trip
       const doom = this.doom.find(d => !d.dead && this.hostile(p.id, d.owner) && p.pw[d.w]), sphere = raid && this.dysons.find(d => !d.dead && this.hostile(p.id, d.owner) && d.owner !== this.human);
       if (doom || (sphere && this.rng.next() < 0.4)) { const o = doom || sphere; this.sendShips(mine.map(s => s.id), o.x, o.y); return; }
+      const nest = raid && mine.length > 2 && this.bases.find(b => !b.dead && this.hostile(p.id, b.owner)), home = !raid && this.baseOf(p);
+      if ((nest || home) && this.rng.next() < 0.35) { const o = nest || home; this.sendShips(mine.map(s => s.id), o.x + (nest ? 0 : 40), o.y); return; }
       const pool = raid ? this.structs.filter(s => !s.dead && s.key === 'station' && s.level && this.hostile(p.id, s.owner)) : own;
       if (!pool.length) return;
       const at = this.rng.pick(pool), w = this.sys.worlds[at.w], a = Math.atan2(at.y - w.cy, at.x - w.cx);

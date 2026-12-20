@@ -2,7 +2,7 @@
 // The laser shot: power gathers at the muzzle, one thick beam burns its way over the target, then it cools down. Extends Renderer.
 (function (UG) {
   const rand = (a, b) => a + Math.random() * (b - a), TAU = Math.PI * 2;
-  const LOOK = { laser: { c: '255,52,24', l: '255,150,90', d: '190,14,6', w: 7, spark: ['#fff2c8', '#ffb060', '#ff6a30'] }, orbital: { c: '150,80,255', l: '205,160,255', d: '64,14,170', w: 15, spark: ['#ffffff', '#d9b4ff', '#9a5cff'] } };
+  const LOOK = { laser: { c: '255,52,24', l: '255,150,90', d: '190,14,6', w: 7, spark: ['#fff2c8', '#ffb060', '#ff6a30'] }, orbital: { c: '150,80,255', l: '205,160,255', d: '64,14,170', w: 15, spark: ['#ffffff', '#d9b4ff', '#9a5cff'] }, base: { c: '40,170,255', l: '150,228,255', d: '8,60,170', w: 11, spark: ['#ffffff', '#a8ecff', '#4cc4ff'] } };
 
   Object.assign(UG.Renderer.prototype, {
     glowAt(x, y, r, c, a) {
@@ -41,7 +41,7 @@
     drawZap(q, ox, oy, z, now) {
       const ctx = this.ctx, o = LOOK[q.key], [mx, my] = q.gun.muz || [q.gun.x, q.gun.y], x0 = ox + mx * z, y0 = oy + my * z, k = UG.clamp(z * 0.34, 0.55, 2.4), w = o.w * k * 0.62, f = this.zapPhase(q), often = ms => Math.random() < this.dt / ms, u = k / z;
       // the burning track, hot where the beam has just been
-      if (f > 1 && q.key === 'laser') {
+      if (f > 1 && q.key !== 'orbital') {
         const done = Math.min(1, f - 1), age = Math.max(0, f - 2);
         ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
         for (let i = 0; i < 24; i++) {

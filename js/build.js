@@ -49,11 +49,13 @@
 
     // ---------- structures ----------
     countOf(p, key) {
+      if (key === 'base') return this.baseOf(p) ? 1 : 0;
       if (key === 'orbital' || key === 'dyson') { let n = 0; for (const s of key === 'orbital' ? this.sats : this.dysons) if (!s.dead && s.owner === p.id) n++; return n; }
       if (UG.UNIT[key]) { let n = 0; for (const s of this.fleet) if (!s.dead && s.owner === p.id && s.key === key) n++; return n; }
       return p.n[key] || 0;
     },
     priceOf(p, key) {
+      if (key === 'base') { const b = this.baseOf(p); return UG.SPACE.base.price[b ? UG.clamp(b.level, 1, 4) : 0]; }
       const d = UG.STRUCT[key] || UG.UNIT[key] || UG.NUKE[key] || UG.SPACE[key], i = UG.STRUCT[key] || UG.UNIT[key] ? this.countOf(p, key) : 0;
       return d.price[Math.min(i, d.price.length - 1)];
     },
@@ -104,13 +106,14 @@
     },
     // What stops this structure from gaining a level, or null.
     canRaise(s) {
+      if (s.key === 'base') return s.state === 'go' || s.busy ? 'busy' : s.level >= UG.BASE.max ? 'max_level' : null;
       const kind = UG.STRUCT[s.key];
       if (!kind.levels) return 'no_levels';
       if (s.busy) return 'busy';
       return s.level >= (kind.max || UG.MAX_LEVEL) ? 'max_level' : null;
     },
     // Takes down one of your own structures. Nothing is paid back.
-    remove(pid, s) { if (s && !s.dead && s.owner === pid) { this.destroyStruct(s); return true; } return false; },
+    remove(pid, s) { if (s && !s.dead && s.owner === pid && s.key === 'base') { s.dead = true; this.booms.push({ x: s.x, y: s.y, r: 18, t: this.tick, key: 'ship' }); return true; } if (s && !s.dead && s.owner === pid) { this.destroyStruct(s); return true; } return false; },
     // Returns the structure, or an error key.
     build(pid, key, t) {
       const p = this.players[pid];

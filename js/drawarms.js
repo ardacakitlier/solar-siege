@@ -229,13 +229,14 @@
       const g = this.game, ctx = this.ctx, h = g.players[g.human], pulse = 0.6 + 0.4 * Math.sin(now / 150);
       const x = ox + o.x * z, y = oy + o.y * z;
       const over = () => (o.type === 'doom' && o.lock >= 0 ? g.sys.worlds[o.lock] : null) || g.sys.worlds.find(w => Math.hypot(w.cx - o.x, w.cy - o.y) <= w.r + 3);
+      if (o.type === 'spot') { this.drawBaseTool(o, ox, oy, z, now); return true; }
       if (o.type === 'gun') {
-        const gun = g.gunOf(h, o.key), far = gun && Math.hypot(gun.x - o.x, gun.y - o.y) > UG.LASER[o.key].range, c = far ? '150,150,160' : o.key === 'laser' ? '255,80,70' : '200,130,255';
+        const gun = g.gunOf(h, o.key), far = gun && Math.hypot(gun.x - o.x, gun.y - o.y) > UG.LASER[o.key].range, c = far ? '150,150,160' : { laser: '255,80,70', orbital: '200,130,255', base: '110,215,255' }[o.key];
         if (gun) {
           ctx.strokeStyle = `rgba(${c},0.5)`; ctx.setLineDash([7, 7]); ctx.beginPath(); ctx.moveTo(ox + gun.x * z, oy + gun.y * z); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
-          if (o.key === 'laser') this.circle(ox + gun.x * z, oy + gun.y * z, UG.LASER.laser.range * z, 'rgba(255,90,80,0.35)', 2, [10, 8]);
+          if (o.key !== 'orbital') this.circle(ox + gun.x * z, oy + gun.y * z, UG.LASER[o.key].range * z, o.key === 'base' ? 'rgba(110,215,255,0.45)' : 'rgba(255,90,80,0.35)', 2, [10, 8]);
         }
-        this.circle(x, y, (o.key === 'laser' ? 15 : 10) * z, `rgba(${c},${pulse})`, 2.5, null, `rgba(${c},0.15)`);
+        this.circle(x, y, (o.key === 'orbital' ? 10 : 15) * z, `rgba(${c},${pulse})`, 2.5, null, `rgba(${c},0.15)`);
         return true;
       }
       if (o.type === 'orbit' || o.type === 'doom' || o.type === 'claim') {

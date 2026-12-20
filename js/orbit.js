@@ -78,10 +78,10 @@
       this.orbitTo(this.orbT);
       this.orbitTo(++this.orbT);
       const W = this.sys.worlds, look = (o, i) => (this.tick + (o.id || i)) % 8 === 0;
-      for (const l of [this.ships, this.traders, this.fleet, this.miners, this.shells, this.wrecks]) l.forEach((o, i) => {
+      for (const l of [this.ships, this.traders, this.fleet, this.bases, this.miners, this.shells, this.wrecks]) l.forEach((o, i) => {
         if (look(o, i)) o.zo = o.zp = undefined;
         this.ride(o, 'x', 'y', 'zo');
-        if (o.px != null && l === this.fleet) this.ride(o, 'px', 'py', 'zp');
+        if (o.px != null && (l === this.fleet || l === this.bases)) this.ride(o, 'px', 'py', 'zp');
       });
       for (const d of this.doom) { const f = d.state === 'go' ? this.flow(d.x, d.y) : [W[d.w].mx, W[d.w].my]; d.x += f[0]; d.y += f[1]; }
       for (const m of this.missiles) m.len = Math.max(1, Math.hypot(m.tx - m.sx, m.ty - m.sy));
