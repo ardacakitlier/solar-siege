@@ -4,7 +4,7 @@ A pixel-art strategy game about conquering the solar system, playable in the bro
 
 The game is playable in English and Turkish. You play solo against bots.
 
-> Work in progress. Current version: **0.6.0** (real buildings that grow with every level, a new fleet, new missiles and a new laser)
+> Work in progress. Current version: **0.7.0** (ship battles with real shells, burning hulls, ships that break apart, and wrecks worth collecting)
 
 ## How to play
 
@@ -17,9 +17,10 @@ Nothing to install. Download the files and double-click `index.html`.
 5. Build: a factory links colonies and space stations with lanes, and its convoys pay credits at every stop. Stations also send freighters and build warships. Asteroid miners fetch rocks from the belt, golden ones and strays from deep space included.
 6. Guard your borders with defense posts, stop missiles with missile defense, and launch your own from a silo.
 7. A black hole can open on land or in open space, where it drags in every ship nearby, yours too.
-8. Grow: shields, lasers, a Dyson sphere, a super destroyer, black holes and the planet destroyer open one by one as you take more land.
-9. Make alliances with empires, or break them.
-10. Click one of your buildings to see what it does, what the next level adds, and to upgrade or demolish it.
+8. Sunk warships leave a glittering wreck worth a fifth of their price. The first warship to pass takes it, and idle ships fetch wrecks nearby on their own.
+9. Grow: shields, lasers, a Dyson sphere, a super destroyer, black holes and the planet destroyer open one by one as you take more land.
+10. Make alliances with empires, or break them.
+11. Click one of your buildings to see what it does, what the next level adds, and to upgrade or demolish it.
 
 **Free mode** (chosen in the menu) is for trying things out: everything is open, credits never run out, nothing needs waiting and rivals leave you alone until you say otherwise. Take whole worlds with a click, call meteor showers and solar flares, and speed the match up to 4x.
 
@@ -48,7 +49,7 @@ Nothing to install. Download the files and double-click `index.html`.
 - [x] 0.5.0: free mode, real asteroids to mine, freer building, cards that explain every level, new explosions, trails and camera
 - [x] 0.5.1: black holes in open space, missiles that look and sound different, news strips for wars and alliances, battle music
 - [x] 0.6.0: buildings, ships and missiles drawn as real structures; every level changes how a building looks; lasers charge up and sweep
-- [ ] Ship battles with shells, wrecks and salvage
+- [x] 0.7.0: ship battles with shells that fly, ships that circle their foe, smoke and fire, wrecks and salvage
 - [ ] Orbiting planets, as an option
 - [ ] Star Base: a small base of your own in open space
 - [ ] A fast replay of the whole match at the end
@@ -64,10 +65,12 @@ Plain JavaScript, HTML and CSS. No libraries and no build step.
 | `js/game.js` | Troops, attacks, dropships and the bots |
 | `js/build.js` | Structures, convoys, trade and alliances |
 | `js/fleet.js` | Warships and missiles |
+| `js/battle.js` | Shells, how ships fight, wrecks and salvage |
 | `js/arsenal.js` | The tools that open later, and disasters |
 | `js/render.js` | Drawing space, planets and territories |
 | `js/draw.js`, `js/drawarms.js` | Drawing roads, fleets and weapons |
 | `js/drawbuild.js` | Buildings, ships and missiles, and the life in them: smoke, lamps, hatches, flames |
+| `js/drawbattle.js` | How battles look: shells, hits, burning hulls, ships breaking apart |
 | `js/laser.js` | Laser beams |
 | `js/atlas.js` | Where each picture lies in `img/` (made by `tools/make.js`) |
 | `js/fx.js` | Particles, explosions, trails and camera movement |
